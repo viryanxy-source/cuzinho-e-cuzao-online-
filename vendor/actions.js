@@ -6692,6 +6692,9 @@ function applyPass(state, player) {
   state.turnPlayerId = next?.id ?? null;
   scheduleBot(state);
 }
+var BOT_PASS_CHANCE = 0.2;
+var BOT_BREAK_SET_CHANCE = 0.3;
+var BOT_JUMP_CHANCE = 0.25;
 function botMove(state, bot) {
   const trick = state.trick;
   if (!trick)
@@ -6708,25 +6711,50 @@ function botMove(state, bot) {
     if (lowest === undefined)
       return;
     const group = groups.get(lowest) ?? [];
-    const count = group.length === bot.hand.length ? group.length : Math.min(group.length, 3);
-    applyPlay(state, bot, group.slice(0, count));
+    if (group.length === bot.hand.length) {
+      applyPlay(state, bot, group);
+    } else if (group.length > 1 && Math.random() < BOT_BREAK_SET_CHANCE) {
+      applyPlay(state, bot, group.slice(0, 1));
+    } else {
+      applyPlay(state, bot, group.slice(0, Math.min(group.length, 3)));
+    }
     return;
   }
   const requiredCount = trick.currentPlay.cards.length;
   const requiredRank = trick.currentPlay.cards[0]?.rank ?? -1;
   const winner = state.players.find((p) => p.id === trick.currentPlay?.playerId);
-  for (const rank of ranksAsc) {
-    if (rank <= requiredRank)
-      continue;
-    const group = groups.get(rank) ?? [];
-    if (group.length < requiredCount)
-      continue;
-    if (rank === KING_RANK && bot.hand.length > 6 && (winner?.hand.length ?? 9) > 1)
-      break;
-    applyPlay(state, bot, group.slice(0, requiredCount));
+  const options = ranksAsc.filter((rank) => rank > requiredRank && (groups.get(rank)?.length ?? 0) >= requiredCount);
+  if (options.length === 0) {
+    applyPass(state, bot);
     return;
   }
-  applyPass(state, bot);
+  const urgent = (winner?.hand.length ?? 9) <= 2 || bot.hand.length <= 3;
+  if (!urgent && Math.random() < BOT_PASS_CHANCE) {
+    applyPass(state, bot);
+    return;
+  }
+  let pick = options[0] ?? requiredRank;
+  if (options.length > 1 && Math.random() < BOT_JUMP_CHANCE) {
+    pick = options[Math.floor(Math.random() * options.length)] ?? pick;
+  }
+  if (pick === KING_RANK && bot.hand.length > 6 && (winner?.hand.length ?? 9) > 1) {
+    if (Math.random() < 0.7) {
+      applyPass(state, bot);
+      return;
+    }
+  }
+  applyPlay(state, bot, (groups.get(pick) ?? []).slice(0, requiredCount));
+}
+function shuffleSeats(state) {
+  for (let i = state.players.length - 1;i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const a = state.players[i];
+    const b = state.players[j];
+    if (a && b) {
+      state.players[i] = b;
+      state.players[j] = a;
+    }
+  }
 }
 function advanceTimed(state) {
   if (state.phase !== "playing" || !state.trick)
@@ -6980,6 +7008,7 @@ var Actions = {
           p.title = null;
           p.stats = emptyStats();
         }
+        shuffleSeats(state);
         const leader = state.players[Math.floor(Math.random() * state.players.length)];
         startMatch(state, false, leader?.id ?? me.id);
         return me;
@@ -7310,6 +7339,7 @@ var Actions = {
           p.stats = emptyStats();
         }
         log(state, "Nova partida! Rodada de defini\xE7\xE3o primeiro: ela n\xE3o conta pras vit\xF3rias.");
+        shuffleSeats(state);
         const leader = state.players[Math.floor(Math.random() * state.players.length)];
         startMatch(state, false, leader?.id ?? me.id);
         return me;
