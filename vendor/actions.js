@@ -6250,39 +6250,89 @@ var VOTE_CHANCE = 0.3;
 var VOTE_MS = 30000;
 var BLOCK_CHOICE_MS = 15000;
 var TAUNTS = ["passa logo", "foi mal", "kkkkk", "vai tomar shot", "slk, que isso?", "confia"];
+var TIER_LABELS = {
+  raso: "Raso",
+  raro: "Raro",
+  rasgado: "Rasgado"
+};
 var GOLDEN_POWERS = [
   {
-    id: "pular-proximo",
-    name: "Pular o Pr\xF3ximo",
-    weight: 35,
-    description: "depois que voc\xEA joga, voc\xEA escolhe algu\xE9m pra pular uma vez s\xF3: ele perde s\xF3 a pr\xF3xima vez dele, logo depois da sua jogada, e se a mesa voltar pra ele joga normal. Ou voc\xEA n\xE3o bloqueia ningu\xE9m"
+    id: "olho",
+    name: "Olho Dourado",
+    tier: "raso",
+    weight: 16,
+    description: "uma vez por rodada, voc\xEA toca num jogador e espia as cartas da m\xE3o dele"
+  },
+  {
+    id: "escudo",
+    name: "Escudo do Shot",
+    tier: "raso",
+    weight: 14,
+    description: "voc\xEA escapa de um shot uma vez na partida (shot dobrado vira shot normal)"
+  },
+  {
+    id: "carta-baixa",
+    name: "Carta Baixa",
+    tier: "raso",
+    weight: 14,
+    description: "uma vez por rodada, voc\xEA pode jogar cartas menores que a mesa, na mesma quantidade, e continua na rodada \u2014 a mesa continua valendo a carta maior"
   },
   {
     id: "espelho",
     name: "Espelho Dourado",
-    weight: 25,
+    tier: "raro",
+    weight: 15,
     description: "voc\xEA pode jogar igual \xE0 mesa e ganhar (mesa Q, voc\xEA joga Q)"
   },
   {
     id: "sequencia",
     name: "Sequ\xEAncia Dourada",
-    weight: 20,
+    tier: "raro",
+    weight: 12,
     description: "voc\xEA pode responder com uma escadinha do mesmo tamanho (mesa 888, voc\xEA joga 9, 10, J)"
+  },
+  {
+    id: "troca",
+    name: "Troca Dourada",
+    tier: "raro",
+    weight: 11,
+    description: "uma vez por partida, voc\xEA troca uma carta sua por uma carta aleat\xF3ria de outro jogador"
+  },
+  {
+    id: "pular-proximo",
+    name: "Pular o Pr\xF3ximo",
+    tier: "rasgado",
+    weight: 9,
+    description: "depois que voc\xEA joga, voc\xEA escolhe algu\xE9m pra pular uma vez s\xF3: ele perde s\xF3 a pr\xF3xima vez dele, logo depois da sua jogada, e se a mesa voltar pra ele joga normal. Ou voc\xEA n\xE3o bloqueia ningu\xE9m"
   },
   {
     id: "dobrada",
     name: "Carta Dobrada",
-    weight: 12,
+    tier: "rasgado",
+    weight: 6,
     description: "uma carta sua vale por duas iguais (mesa 77, voc\xEA joga um 8 sozinho como se fosse 88)"
   },
   {
     id: "duas-vezes",
     name: "Jogar Duas Vezes",
-    weight: 8,
+    tier: "rasgado",
+    weight: 3,
     description: "na sua vez voc\xEA joga e logo em seguida joga de novo por cima da pr\xF3pria carta"
   }
 ];
-var powerSchema = _enum(["sequencia", "espelho", "dobrada", "duas-vezes", "pular-proximo"]);
+var powerTierOf = (id) => GOLDEN_POWERS.find((p) => p.id === id)?.tier ?? "raso";
+var rasoCount = (player) => player.powers.filter((id) => powerTierOf(id) === "raso").length;
+var powerSchema = _enum([
+  "olho",
+  "escudo",
+  "carta-baixa",
+  "espelho",
+  "sequencia",
+  "troca",
+  "pular-proximo",
+  "dobrada",
+  "duas-vezes"
+]);
 var roundModeSchema = _enum(["normal", "invertida", "pares", "gole", "dourada-extra"]);
 var sentenceSchema = _enum(["perdoar", "normal", "dobrado"]);
 var nextChoiceSchema = _enum(["normal", "invertida", "pares", "dourada-extra"]);
@@ -6384,7 +6434,7 @@ var publicStateSchema = object({
     cuzaoId: string2(),
     cuzaoName: string2(),
     hasNext: boolean2(),
-    deadline: number2(),
+    deadline: number2().nullable(),
     canVoteSentence: boolean2(),
     mySentenceVote: sentenceSchema.nullable(),
     myNextVote: nextChoiceSchema.nullable(),
@@ -6415,6 +6465,12 @@ var publicStateSchema = object({
   myHand: array(cardSchema),
   myExchangeNote: string2().nullable(),
   myPowers: array(powerSchema),
+  myPowerUses: object({
+    olhoUsed: boolean2(),
+    cartaBaixaUsed: boolean2(),
+    trocaUsed: boolean2(),
+    escudoUsed: boolean2()
+  }),
   myCategory: _enum(["oficial", "mista", "bots"]),
   goldenCount: number2(),
   lastGolden: object({
@@ -6422,7 +6478,7 @@ var publicStateSchema = object({
     playerId: string2(),
     playerName: string2(),
     power: powerSchema,
-    reason: _enum(["sorteio", "votacao", "tres-vitorias"])
+    reason: _enum(["sorteio", "votacao", "tres-vitorias", "maluca"])
   }).nullable(),
   trick: object({
     leaderId: string2(),
@@ -6432,13 +6488,13 @@ var publicStateSchema = object({
       playerId: string2(),
       playerName: string2(),
       cards: array(cardSchema),
-      kind: _enum(["normal", "sequencia", "espelho", "dobrada"])
+      kind: _enum(["normal", "sequencia", "espelho", "dobrada", "carta-baixa"])
     }).nullable(),
     extraTurnFor: string2().nullable(),
     blockChoice: object({
       holderId: string2(),
       holderName: string2(),
-      deadline: number2(),
+      deadline: number2().nullable(),
       isMine: boolean2()
     }).nullable(),
     blockedIds: array(string2()),
@@ -6446,7 +6502,7 @@ var publicStateSchema = object({
       playerId: string2(),
       playerName: string2(),
       cards: array(cardSchema),
-      kind: _enum(["normal", "sequencia", "espelho", "dobrada"])
+      kind: _enum(["normal", "sequencia", "espelho", "dobrada", "carta-baixa"])
     })),
     winnerName: string2().nullable(),
     nextLeaderName: string2().nullable()
@@ -6462,6 +6518,21 @@ var sessionResponse = object({
 });
 var stateResponse = object({ state: publicStateSchema });
 var okResponse = object({ ok: literal(true) });
+var peekResponse = object({
+  state: publicStateSchema,
+  peek: object({
+    targetId: string2(),
+    targetName: string2(),
+    cards: array(cardSchema),
+    via: _enum(["presidente", "olho"])
+  })
+});
+var trocaResponse = object({
+  state: publicStateSchema,
+  targetName: string2(),
+  given: cardSchema,
+  received: cardSchema
+});
 var leaderboardResponse = object({
   players: array(object({
     name: string2(),
@@ -6480,7 +6551,14 @@ var profileResponse = object({
   name: string2(),
   friendCode: string2(),
   profileToken: string2(),
-  friends: array(object({ name: string2(), friendCode: string2() })),
+  friends: array(object({
+    name: string2(),
+    friendCode: string2(),
+    online: boolean2(),
+    roomCode: string2().nullable()
+  })),
+  invites: array(object({ id: string2(), fromName: string2(), code: string2(), at: number2() })),
+  titles: array(object({ id: string2(), label: string2(), detail: string2() })),
   categories: object({
     oficial: categoryStatsSchema,
     mista: categoryStatsSchema,
@@ -6520,6 +6598,9 @@ function parseState(raw) {
   state.tauntSeq ??= 0;
   state.vote ??= null;
   state.voteSeq ??= 0;
+  state.goldenSorteioCount ??= Math.min(3, state.goldenUsed.length);
+  state.rasgadoExtraUsed ??= false;
+  state.invites ??= [];
   state.lastVoteResult ??= null;
   for (const r of state.roundHistory) {
     r.humans ??= r.official ? OFFICIAL_PLAYERS : 0;
@@ -6539,6 +6620,10 @@ function parseState(raw) {
     p.night ??= emptyNight();
     p.lastTauntAt ??= 0;
     p.lastBlockTargetId ??= null;
+    p.olhoUsed ??= false;
+    p.cartaBaixaUsed ??= false;
+    p.trocaUsed ??= false;
+    p.escudoUsed ??= false;
   }
   if (state.trick) {
     const trick = state.trick;
@@ -6693,7 +6778,7 @@ function publicState(state, me, version) {
     hostId: state.hostId,
     myId: me.id,
     isHost: me.id === state.hostId,
-    canSkipTurn: state.phase === "playing" && turnPlayer !== null && !turnPlayer.isBot && turnPlayer.id !== me.id && (me.id === state.hostId || now - turnPlayer.lastSeen > 30000),
+    canSkipTurn: state.phase === "playing" && turnPlayer !== null && !turnPlayer.isBot && turnPlayer.id !== me.id && (now - turnPlayer.lastSeen > (isOfficialRoom(state) ? 30000 : 60000) || isOfficialRoom(state) && me.id === state.hostId),
     turnPlayerId: state.turnPlayerId,
     players: state.players.map((p) => ({
       id: p.id,
@@ -6744,6 +6829,12 @@ function publicState(state, me, version) {
     myHand: me.hand,
     myExchangeNote: me.exchangeNote,
     myPowers: me.powers,
+    myPowerUses: {
+      olhoUsed: me.olhoUsed,
+      cartaBaixaUsed: me.cartaBaixaUsed,
+      trocaUsed: me.trocaUsed,
+      escudoUsed: me.escudoUsed
+    },
     myCategory: matchCategory(state),
     goldenCount: state.goldenUsed.length,
     lastGolden: state.lastGolden,
@@ -6841,8 +6932,8 @@ function nextActiveAfter(state, fromSeat) {
 function seatOf(state, playerId) {
   return state.players.findIndex((p) => p.id === playerId);
 }
-function drawPower(state) {
-  const remaining = GOLDEN_POWERS.filter((p) => !state.goldenUsed.includes(p.id));
+function drawPower(state, filter) {
+  const remaining = GOLDEN_POWERS.filter((p) => !state.goldenUsed.includes(p.id) && (!filter || filter(p)));
   if (remaining.length === 0)
     return null;
   const totalWeight = remaining.reduce((sum, p) => sum + p.weight, 0);
@@ -6854,13 +6945,37 @@ function drawPower(state) {
   }
   return remaining[remaining.length - 1] ?? null;
 }
+function recipientWeight(state, player) {
+  let weight = 1;
+  if (!player.isBot && state.players.some((p) => p.isBot))
+    weight *= 1.5;
+  if (player.powers.length === 1 && rasoCount(player) === 1)
+    weight *= 2;
+  return weight;
+}
+function pickRecipient(state, eligible) {
+  if (eligible.length === 0)
+    return null;
+  const total = eligible.reduce((sum, p) => sum + recipientWeight(state, p), 0);
+  let roll = Math.random() * total;
+  for (const player of eligible) {
+    roll -= recipientWeight(state, player);
+    if (roll < 0)
+      return player;
+  }
+  return eligible[eligible.length - 1] ?? null;
+}
 function awardGoldenTo(state, recipient, reason) {
-  const chosen = drawPower(state);
+  const onlyOneRaso = recipient.powers.length === 1 && rasoCount(recipient) === 1;
+  const filter = reason === "maluca" ? (p) => p.tier === "rasgado" : onlyOneRaso && reason !== "tres-vitorias" ? (p) => p.tier === "raso" : rasoCount(recipient) >= 2 ? (p) => p.tier !== "raso" : undefined;
+  const chosen = drawPower(state, filter);
   if (!chosen)
     return false;
   recipient.powers.push(chosen.id);
   state.goldenUsed.push(chosen.id);
   state.goldenSeq += 1;
+  if (reason === "sorteio")
+    state.goldenSorteioCount += 1;
   state.lastGolden = {
     seq: state.goldenSeq,
     playerId: recipient.id,
@@ -6868,27 +6983,55 @@ function awardGoldenTo(state, recipient, reason) {
     power: chosen.id,
     reason
   };
-  log(state, reason === "tres-vitorias" ? `\u2728 ${recipient.name} ganhou 3 rodadas e pegou um poder dourado EXTRA: ${chosen.name}: ${chosen.description}. Vale pelo resto da partida e acumula com o que j\xE1 tiver!` : reason === "votacao" ? `\u2728 Carta dourada extra da vota\xE7\xE3o! ${recipient.name} ganhou o poder ${chosen.name}: ${chosen.description}. Vale pelo resto da partida!` : `\u2728 Carta dourada! ${recipient.name} ganhou o poder ${chosen.name} (${chosen.weight}% de chance): ${chosen.description}. Vale pelo resto da partida! (${state.goldenUsed.length} de 3 cartas douradas)`);
+  const tier = TIER_LABELS[chosen.tier];
+  log(state, reason === "tres-vitorias" ? `\u2728 ${recipient.name} ganhou 3 rodadas e pegou um poder dourado EXTRA (${tier}): ${chosen.name}: ${chosen.description}. Vale pelo resto da partida e acumula com o que j\xE1 tiver!` : reason === "maluca" ? `\uD83C\uDF00\u2728 A rodada maluca soltou um poder RASGADO extra! ${recipient.name} ganhou ${chosen.name}: ${chosen.description}. Vale pelo resto da partida!` : reason === "votacao" ? `\u2728 Carta dourada extra da vota\xE7\xE3o! ${recipient.name} ganhou o poder ${tier} ${chosen.name}: ${chosen.description}. Vale pelo resto da partida!` : `\u2728 Carta dourada! ${recipient.name} ganhou o poder ${tier} ${chosen.name} (${chosen.weight}% de chance): ${chosen.description}. Vale pelo resto da partida! (${state.goldenSorteioCount} de 3 cartas douradas)`);
   return true;
 }
-function awardGolden(state, extra = false) {
-  if (!extra && (state.matchNumber > 3 || state.goldenUsed.length >= 3))
-    return;
-  if (extra && state.goldenUsed.length >= GOLDEN_POWERS.length)
-    return;
-  const eligible = state.players.filter((p) => p.powers.length === 0);
-  if (eligible.length === 0)
-    return;
-  const recipient = eligible[Math.floor(Math.random() * eligible.length)];
+function awardGolden(state, reason = "sorteio") {
+  if (reason === "sorteio" && (state.matchNumber > 3 || state.goldenSorteioCount >= 3)) {
+    return false;
+  }
+  if (state.goldenUsed.length >= GOLDEN_POWERS.length)
+    return false;
+  const rasoLeft = GOLDEN_POWERS.some((p) => p.tier === "raso" && !state.goldenUsed.includes(p.id));
+  let eligible;
+  if (reason === "maluca") {
+    eligible = state.players.filter((p) => p.powers.length === 0);
+    if (eligible.length === 0) {
+      eligible = state.players.filter((p) => p.powers.length === 1 && rasoCount(p) === 1);
+    }
+  } else {
+    eligible = state.players.filter((p) => p.powers.length === 0 || rasoLeft && p.powers.length === 1 && rasoCount(p) === 1);
+  }
+  const recipient = pickRecipient(state, eligible);
   if (!recipient)
-    return;
-  awardGoldenTo(state, recipient, extra ? "votacao" : "sorteio");
+    return false;
+  return awardGoldenTo(state, recipient, reason);
 }
 function resetGolden(state) {
   state.goldenUsed = [];
   state.lastGolden = null;
-  for (const p of state.players)
+  state.goldenSorteioCount = 0;
+  state.rasgadoExtraUsed = false;
+  for (const p of state.players) {
     p.powers = [];
+    p.olhoUsed = false;
+    p.cartaBaixaUsed = false;
+    p.trocaUsed = false;
+    p.escudoUsed = false;
+  }
+}
+function applyShot(state, player, amount) {
+  if (amount <= 0)
+    return 0;
+  let taken = amount;
+  if (hasPower(player, "escudo") && !player.escudoUsed) {
+    player.escudoUsed = true;
+    taken = amount - 1;
+    log(state, taken === 0 ? `\uD83D\uDEE1\uFE0F ${player.name} usou o Escudo do Shot e escapou do shot!` : `\uD83D\uDEE1\uFE0F ${player.name} usou o Escudo do Shot: o shot dobrado virou shot normal!`);
+  }
+  player.shotsTaken += taken;
+  return taken;
 }
 function classifyPlay(player, cards, current, mode) {
   const sorted = [...cards].sort((a, b) => a.rank - b.rank || a.suit - b.suit);
@@ -6923,6 +7066,12 @@ function classifyPlay(player, cards, current, mode) {
     }
     return { kind: "dobrada", effectiveRank: rank, effectiveCount: 2, cards: sorted };
   }
+  if (allEqual && sorted.length === reqCount && strength(rank, mode) < strength(reqRank, mode)) {
+    if (hasPower(player, "carta-baixa") && !player.cartaBaixaUsed) {
+      return { kind: "carta-baixa", effectiveRank: reqRank, effectiveCount: reqCount, cards: sorted };
+    }
+    throw new Error(hasPower(player, "carta-baixa") ? `Voc\xEA j\xE1 usou a Carta Baixa nesta rodada. Pra ganhar da mesa tem que ser ${beatHint}, ou passa.` : `Carta menor que ${rankLabel(reqRank)} n\xE3o ganha da mesa. S\xF3 com a Carta Baixa d\xE1 pra jogar por baixo e continuar. Tem que ser ${beatHint}, ou passa.`);
+  }
   if (!allEqual) {
     throw new Error(hasPower(player, "sequencia") ? `Com a Sequ\xEAncia Dourada: ${reqCount} cartas em escadinha ${beatHint} (ex.: mesa 888, joga 9, 10, J). Ou ${reqCount} cartas iguais e mais fortes.` : "S\xF3 pode jogar cartas iguais juntas (ex.: dois 6).");
   }
@@ -6947,6 +7096,8 @@ function describePlay(playerName, play) {
     return `${playerName} usou o Espelho Dourado: jogou igual \xE0 mesa (${labels}) e ganhou!`;
   if (play.kind === "dobrada")
     return `${playerName} usou a Carta Dobrada: um ${labels} sozinho valendo como ${labels}${labels}!`;
+  if (play.kind === "carta-baixa")
+    return `${playerName} usou a Carta Baixa: jogou ${labels} por baixo de ${rankLabel(play.effectiveRank)} e continua na rodada! A mesa continua valendo ${rankLabel(play.effectiveRank)}.`;
   return `${playerName} jogou ${play.cards.length > 1 ? `${play.cards.length} cartas de ${rankLabel(play.effectiveRank)}` : `um ${rankLabel(play.effectiveRank)}`}.`;
 }
 function startMatch(state, exchange, leaderId) {
@@ -6970,6 +7121,8 @@ function startMatch(state, exchange, leaderId) {
     player.place = null;
     player.readyNext = false;
     player.exchangeNote = null;
+    player.olhoUsed = false;
+    player.cartaBaixaUsed = false;
   }
   if (exchange) {
     const byTitle = (title) => state.players.find((p) => p.title === title);
@@ -7000,9 +7153,12 @@ function startMatch(state, exchange, leaderId) {
   if (mode !== "normal") {
     log(state, `\uD83C\uDF00 Rodada maluca: ${MODE_LABELS[mode]}!`);
   }
-  awardGolden(state);
+  awardGolden(state, "sorteio");
   if (mode === "dourada-extra")
-    awardGolden(state, true);
+    awardGolden(state, "votacao");
+  if ((mode === "invertida" || mode === "pares" || mode === "gole") && !state.rasgadoExtraUsed && Math.random() < 0.5 && awardGolden(state, "maluca")) {
+    state.rasgadoExtraUsed = true;
+  }
   scheduleBot(state);
 }
 function newTrick(leaderId) {
@@ -7034,7 +7190,7 @@ function maybeOpenVote(state, cuzao) {
     cuzaoId: cuzao.id,
     cuzaoName: cuzao.name,
     hasNext: !state.championshipOver,
-    deadline: Date.now() + VOTE_MS,
+    deadline: isOfficialRoom(state) ? Date.now() + VOTE_MS : null,
     sentenceVotes: {},
     nextVotes: {}
   };
@@ -7049,7 +7205,7 @@ function maybeOpenVote(state, cuzao) {
     }
   }
   state.vote = vote;
-  log(state, `\uD83D\uDDF3\uFE0F Vota\xE7\xE3o surpresa! A galera decide a senten\xE7a do Cuz\xE3o ${cuzao.name}${vote.hasNext ? " e o modo da pr\xF3xima rodada" : ""}. Corre que tem prazo!`);
+  log(state, `\uD83D\uDDF3\uFE0F Vota\xE7\xE3o surpresa! A galera decide a senten\xE7a do Cuz\xE3o ${cuzao.name}${vote.hasNext ? " e o modo da pr\xF3xima rodada" : ""}.${vote.deadline ? " Corre que tem prazo!" : " Sem pressa: fecha quando todo mundo votar."}`);
 }
 function voteComplete(state) {
   const vote = state.vote;
@@ -7082,7 +7238,7 @@ function resolveVote(state) {
     state.pendingRoundMode = nextMode;
   const sentenced = state.players.find((p) => p.id === vote.cuzaoId);
   if (sentenced) {
-    sentenced.shotsTaken += sentence === "dobrado" ? 2 : sentence === "normal" ? 1 : 0;
+    applyShot(state, sentenced, sentence === "dobrado" ? 2 : sentence === "normal" ? 1 : 0);
   }
   state.vote = null;
   log(state, sentence === "perdoar" ? `\uD83D\uDDF3\uFE0F Resultado da vota\xE7\xE3o: a galera perdoou! ${vote.cuzaoName} escapou do shot dessa vez.` : sentence === "dobrado" ? `\uD83D\uDDF3\uFE0F Resultado da vota\xE7\xE3o: sem d\xF3! ${vote.cuzaoName} toma shot DOBRADO!` : `\uD83D\uDDF3\uFE0F Resultado da vota\xE7\xE3o: shot normal pra ${vote.cuzaoName}.`);
@@ -7159,15 +7315,15 @@ function finishMatch(state) {
   if (counted && presidente && !state.championshipOver) {
     const wins = state.roundHistory.filter((r) => r.counted && r.presidenteId === presidente.id).length;
     if (wins === 3 && !awardGoldenTo(state, presidente, "tres-vitorias")) {
-      log(state, `\u2728 ${presidente.name} ganhou 3 rodadas! Mas os 5 poderes dourados j\xE1 apareceram nessa partida, ent\xE3o n\xE3o sobrou poder extra.`);
+      log(state, `\u2728 ${presidente.name} ganhou 3 rodadas! Mas os poderes dourados j\xE1 apareceram todos nessa partida, ent\xE3o n\xE3o sobrou poder extra.`);
     }
   }
   if (cuzao)
     maybeOpenVote(state, cuzao);
   if (cuzinho)
-    cuzinho.shotsTaken += 1;
+    applyShot(state, cuzinho, 1);
   if (cuzao && !state.vote)
-    cuzao.shotsTaken += 1;
+    applyShot(state, cuzao, 1);
   const roundName = state.matchNumber === 1 ? "rodada de defini\xE7\xE3o" : `rodada ${state.matchNumber - 1} de ${COUNTED_ROUNDS}`;
   log(state, `Fim da ${roundName}! ${presidente?.name ?? "?"} \xE9 o Presidente${counted ? official ? " e ganhou 1 vit\xF3ria oficial" : " (n\xE3o oficial: vit\xF3ria n\xE3o conta)" : " (essa n\xE3o conta pras vit\xF3rias)"}. ${cuzao?.name ?? "?"} \xE9 o Cuz\xE3o: ${state.vote ? "a senten\xE7a vai pra vota\xE7\xE3o!" : "shot\xE3o de vodka!"} ${cuzinho ? `${cuzinho.name} \xE9 o Cuzinho: shot pequeno!` : ""}`);
   if (state.championshipOver) {
@@ -7271,6 +7427,8 @@ function applyPlay(state, player, cards) {
     return;
   const isExtraTurn = trick.extraTurnFor === player.id;
   const classified = classifyPlay(player, cards, trick.currentPlay, state.roundMode);
+  if (classified.kind === "carta-baixa")
+    player.cartaBaixaUsed = true;
   player.night.kings += cards.filter((c) => c.rank === KING_RANK).length;
   player.hand = player.hand.filter((c) => !cards.some((played) => played.id === c.id));
   trick.currentPlay = {
@@ -7297,7 +7455,7 @@ function applyPlay(state, player, cards) {
     finishMatch(state);
     return;
   }
-  if (cards.some((c) => c.rank === instantRank(state.roundMode))) {
+  if (classified.kind !== "carta-baixa" && cards.some((c) => c.rank === instantRank(state.roundMode))) {
     const leader = player.hand.length > 0 ? player : nextActiveAfter(state, seatOf(state, player.id));
     if (leader) {
       closeTrick(state, leader, player.name);
@@ -7319,7 +7477,7 @@ function applyPlay(state, player, cards) {
     const now = Date.now();
     trick.blockChoice = {
       holderId: player.id,
-      deadline: now + BLOCK_CHOICE_MS,
+      deadline: isOfficialRoom(state) ? now + BLOCK_CHOICE_MS : null,
       chooseAt: now + 1200
     };
     state.turnPlayerId = null;
@@ -7333,15 +7491,16 @@ function maybeEndTrick(state) {
   const trick = state.trick;
   if (!trick?.currentPlay || trick.pendingLeaderId || state.phase !== "playing")
     return false;
-  const winner = state.players.find((p) => p.id === trick.currentPlay?.playerId);
+  const winningPlay = [...trick.plays].reverse().find((play) => play.kind !== "carta-baixa") ?? trick.currentPlay;
+  const winner = state.players.find((p) => p.id === winningPlay.playerId);
   const winnerActive = !!winner && winner.hand.length > 0;
   const passesNeeded = winnerActive ? activePlayers(state).length - 1 : activePlayers(state).length;
   if (trick.passes < passesNeeded)
     return false;
-  const leader = winnerActive ? winner : nextActiveAfter(state, trick.currentPlay.seat);
+  const leader = winnerActive ? winner : nextActiveAfter(state, winningPlay.seat);
   if (!leader)
     return false;
-  closeTrick(state, leader, trick.currentPlay.playerName);
+  closeTrick(state, leader, winningPlay.playerName);
   log(state, `${trick.winnerName} ganhou a mesa! ${leader.name} abre a pr\xF3xima: 1 carta ou mais cartas iguais.`);
   return true;
 }
@@ -7372,10 +7531,36 @@ function applyPass(state, player) {
 var BOT_PASS_CHANCE = 0.2;
 var BOT_BREAK_SET_CHANCE = 0.3;
 var BOT_JUMP_CHANCE = 0.25;
+function botUsePowers(state, bot) {
+  const opponents = state.players.filter((p) => p.id !== bot.id && p.hand.length > 0);
+  if (opponents.length === 0)
+    return;
+  if (hasPower(bot, "olho") && !bot.olhoUsed && Math.random() < 0.5) {
+    bot.olhoUsed = true;
+    const target = opponents[Math.floor(Math.random() * opponents.length)];
+    if (target)
+      log(state, `${bot.name} usou o Olho Dourado e espiou a m\xE3o de ${target.name}!`);
+  }
+  if (hasPower(bot, "troca") && !bot.trocaUsed && bot.hand.length > 1 && Math.random() < 0.35) {
+    const target = opponents[Math.floor(Math.random() * opponents.length)];
+    if (!target)
+      return;
+    const mode = state.roundMode;
+    const weakest = [...bot.hand].sort((a, b) => strength(a.rank, mode) - strength(b.rank, mode))[0];
+    const received = target.hand[Math.floor(Math.random() * target.hand.length)];
+    if (!weakest || !received)
+      return;
+    bot.trocaUsed = true;
+    bot.hand = sortHand([...bot.hand.filter((c) => c.id !== weakest.id), received], mode);
+    target.hand = sortHand([...target.hand.filter((c) => c.id !== received.id), weakest], mode);
+    log(state, `${bot.name} usou a Troca Dourada e trocou uma carta com ${target.name}!`);
+  }
+}
 function botMove(state, bot) {
   const trick = state.trick;
   if (!trick)
     return;
+  botUsePowers(state, bot);
   const groups = new Map;
   for (const card of bot.hand) {
     const group = groups.get(card.rank) ?? [];
@@ -7446,6 +7631,13 @@ function botMove(state, bot) {
   }
   candidates.sort((a, b) => strength(a.effectiveRank, mode) - strength(b.effectiveRank, mode) || a.cards.length - b.cards.length);
   if (candidates.length === 0) {
+    if (hasPower(bot, "carta-baixa") && !bot.cartaBaixaUsed && Math.random() < 0.75) {
+      const lower = ranksAsc.filter((r) => strength(r, mode) < strength(requiredRank, mode) && (groups.get(r) ?? []).length >= requiredCount).sort((a, b) => strength(b, mode) - strength(a, mode))[0];
+      if (lower !== undefined) {
+        applyPlay(state, bot, (groups.get(lower) ?? []).slice(0, requiredCount));
+        return;
+      }
+    }
     applyPass(state, bot);
     return;
   }
@@ -7483,7 +7675,7 @@ function shuffleSeats(state) {
 }
 function advanceTimed(state) {
   const now = Date.now();
-  if (state.vote && now >= state.vote.deadline) {
+  if (state.vote?.deadline && now >= state.vote.deadline) {
     resolveVote(state);
     maybeStartNext(state);
     return true;
@@ -7501,7 +7693,7 @@ function advanceTimed(state) {
       botChooseBlock(state, holder);
       return true;
     }
-    if (now >= trick.blockChoice.deadline) {
+    if (trick.blockChoice.deadline && now >= trick.blockChoice.deadline) {
       applyBlockChoice(state, holder, null);
       return true;
     }
@@ -7558,6 +7750,10 @@ function newPlayer(name, isBot) {
     lastSeen: Date.now(),
     exchangeNote: null,
     powers: [],
+    olhoUsed: false,
+    cartaBaixaUsed: false,
+    trocaUsed: false,
+    escudoUsed: false,
     stats: emptyStats(),
     shotsTaken: 0,
     night: emptyNight(),
@@ -7718,15 +7914,56 @@ async function authorizeProfile(ctx, name, token) {
 async function profileData(ctx, name, token) {
   const db = ctx.db();
   const profile = await authorizeProfile(ctx, name, token);
+  const now = Date.now();
+  await db.update(profiles).set({ updatedAt: new Date(now) }).where(eq(profiles.id, profile.id));
+  const roomRows = await db.select().from(rooms).orderBy(desc(rooms.updatedAt)).limit(200);
+  const presence = new Map;
+  const invites = [];
+  for (const row of roomRows) {
+    let room;
+    try {
+      room = parseState(row.state);
+    } catch {
+      continue;
+    }
+    for (const player of room.players) {
+      if (player.isBot)
+        continue;
+      const key = nameKeyOf(player.name);
+      const prev = presence.get(key);
+      if (!prev || player.lastSeen > prev.lastSeen) {
+        presence.set(key, { code: room.code, lastSeen: player.lastSeen });
+      }
+    }
+    for (const invite of room.invites) {
+      if (invite.toNameKey === profile.nameKey && now - invite.at < 10 * 60000) {
+        invites.push({
+          id: invite.id,
+          fromName: invite.fromName,
+          code: invite.code,
+          at: invite.at
+        });
+      }
+    }
+  }
+  invites.sort((a, b) => b.at - a.at);
   const links = await db.select().from(friendships).where(eq(friendships.ownerKey, profile.nameKey));
   const friends = [];
   for (const link of links) {
     const rows = await db.select().from(profiles).where(eq(profiles.nameKey, link.friendKey)).limit(1);
     const friend = rows[0];
-    if (friend)
-      friends.push({ name: friend.name, friendCode: friend.friendCode });
+    if (!friend)
+      continue;
+    const seen = presence.get(friend.nameKey);
+    const inRoom = seen && now - seen.lastSeen < 45000 ? seen.code : null;
+    friends.push({
+      name: friend.name,
+      friendCode: friend.friendCode,
+      online: !!inRoom || now - friend.updatedAt.getTime() < 45000,
+      roomCode: inRoom
+    });
   }
-  friends.sort((a, b) => a.name.localeCompare(b.name));
+  friends.sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
   const empty = () => ({ partidas: 0, vitorias: 0, rodadasVencidas: 0 });
   const categories = { oficial: empty(), mista: empty(), bots: empty() };
   const scoreRows = await db.select().from(categoryScores).where(eq(categoryScores.nameKey, profile.nameKey));
@@ -7738,11 +7975,31 @@ async function profileData(ctx, name, token) {
     };
   }
   const historyRows = await db.select().from(matchHistory).where(eq(matchHistory.nameKey, profile.nameKey)).orderBy(desc(matchHistory.createdAt)).limit(12);
+  const officialRows = await db.select().from(officialScores).where(eq(officialScores.nameKey, profile.nameKey)).limit(1);
+  const official = officialRows[0];
+  const totalPartidas = categories.oficial.partidas + categories.mista.partidas + categories.bots.partidas;
+  const totalVitorias = categories.oficial.vitorias + categories.mista.vitorias + categories.bots.vitorias;
+  const totalRodadas = categories.oficial.rodadasVencidas + categories.mista.rodadasVencidas + categories.bots.rodadasVencidas;
+  const titles = [];
+  const earn = (id, label, detail, ok) => {
+    if (ok)
+      titles.push({ id, label, detail });
+  };
+  earn("estreante", "Estreante", "terminou a primeira partida", totalPartidas >= 1);
+  earn("rei-da-mesa", "Rei da Mesa", `${totalVitorias} vit\xF3rias de partida`, totalVitorias >= 3);
+  earn("presidente-nato", "Presidente Nato", `${totalRodadas} rodadas vencidas no total`, totalRodadas >= 10);
+  earn("cacador-de-bots", "Ca\xE7ador de Bots", `${categories.bots.vitorias} vit\xF3rias contra bots`, categories.bots.vitorias >= 3);
+  earn("sobrevivente", "Sobrevivente da Mista", `${categories.mista.vitorias} vit\xF3rias em partidas mistas`, categories.mista.vitorias >= 3);
+  earn("lenda-oficial", "Lenda Oficial", `${official?.campeonatos ?? 0}\xD7 campe\xE3o oficial`, (official?.campeonatos ?? 0) >= 1);
+  earn("quase-la", "Quase L\xE1", `${official?.vices ?? 0}\xD7 Vice em rodada oficial`, (official?.vices ?? 0) >= 3);
+  earn("veterano", "Veterano da Noite", `${totalPartidas} partidas completas`, totalPartidas >= 10);
   return {
     name: profile.name,
     friendCode: profile.friendCode,
     profileToken: profile.token ?? "",
     friends,
+    invites: invites.slice(0, 5),
+    titles,
     categories,
     history: historyRows.map((r) => ({
       id: r.id,
@@ -7759,6 +8016,26 @@ async function areFriends(ctx, aName, bName) {
   const db = ctx.db();
   const rows = await db.select().from(friendships).where(and(eq(friendships.ownerKey, nameKeyOf(aName)), eq(friendships.friendKey, nameKeyOf(bName)))).limit(1);
   return rows.length > 0;
+}
+function startNewChampionship(state, fallbackLeaderId) {
+  state.championshipNumber += 1;
+  state.matchNumber = 0;
+  state.championshipOver = false;
+  state.roundHistory = [];
+  resetGolden(state);
+  state.vote = null;
+  state.lastVoteResult = null;
+  state.pendingRoundMode = null;
+  for (const p of state.players) {
+    p.title = null;
+    p.stats = emptyStats();
+    p.shotsTaken = 0;
+    p.readyNext = p.isBot;
+  }
+  log(state, "Nova partida! Rodada de defini\xE7\xE3o primeiro: ela n\xE3o conta pras vit\xF3rias.");
+  shuffleSeats(state);
+  const leader = state.players[Math.floor(Math.random() * state.players.length)];
+  startMatch(state, false, leader?.id ?? fallbackLeaderId);
 }
 var Actions = {
   createRoom: defineAction({
@@ -7788,6 +8065,9 @@ var Actions = {
           goldenUsed: [],
           lastGolden: null,
           goldenSeq: 0,
+          goldenSorteioCount: 0,
+          rasgadoExtraUsed: false,
+          invites: [],
           roundMode: "normal",
           pendingRoundMode: null,
           taunts: [],
@@ -7840,6 +8120,7 @@ var Actions = {
         }
         const player = newPlayer(args.name, false);
         state.players.push(player);
+        state.invites = state.invites.filter((invite) => invite.toNameKey !== nameKeyOf(args.name));
         log(state, `${player.name} entrou na sala.`);
         return player;
       });
@@ -8030,7 +8311,7 @@ var Actions = {
     }
   }),
   skipTurn: defineAction({
-    description: "Skips the current player's turn (host, or anyone if that player went offline): passes, or plays their lowest card if they were leading.",
+    description: "Skips the current player's turn: only if they went offline, or (official matches only) by the host. Outside official matches there is no waiting-time limit to play a card.",
     request: object(authFields),
     response: stateResponse,
     async handler(ctx, args) {
@@ -8043,9 +8324,10 @@ var Actions = {
           throw new Error("N\xE3o tem vez pra pular agora.");
         if (current.id === me.id)
           throw new Error("\xC9 a sua vez: joga ou passa.");
-        const offline = Date.now() - current.lastSeen > 30000;
-        if (me.id !== state.hostId && !offline) {
-          throw new Error("S\xF3 quem criou a sala pode pular a vez de algu\xE9m online.");
+        const official = isOfficialRoom(state);
+        const offline = Date.now() - current.lastSeen > (official ? 30000 : 60000);
+        if (!offline && !(official && me.id === state.hostId)) {
+          throw new Error(official ? "S\xF3 quem criou a sala pode pular a vez de algu\xE9m online." : "Fora das oficiais n\xE3o tem tempo de espera pra jogar: s\xF3 d\xE1 pra pular quem ficou offline.");
         }
         log(state, `A vez de ${current.name} foi pulada.`);
         if (state.trick.currentPlay) {
@@ -8072,7 +8354,7 @@ var Actions = {
     }
   }),
   readyNext: defineAction({
-    description: "Marks (or unmarks) Play for the next round; when everyone marked, the next round starts with the card exchange. Blocked after the 5th counted round, when the partida ends.",
+    description: "Marks (or unmarks) Play for the next round; when everyone marked, the next round starts with the card exchange. After the partida ends this is the revanche: when every human taps it, a fresh partida starts in the same room.",
     request: object({ ...authFields, ready: boolean2() }),
     response: stateResponse,
     async handler(ctx, args) {
@@ -8081,10 +8363,16 @@ var Actions = {
         me.lastSeen = Date.now();
         if (state.phase !== "finished")
           throw new Error("A rodada ainda n\xE3o terminou.");
-        if (state.championshipOver) {
-          throw new Error("A partida acabou! Quem criou a sala come\xE7a uma nova partida.");
-        }
         me.readyNext = args.ready;
+        if (state.championshipOver) {
+          if (args.ready)
+            log(state, `${me.name} quer revanche!`);
+          const humansReady = state.players.every((p) => p.isBot || p.readyNext);
+          if (humansReady && !state.vote && state.players.length >= MIN_PLAYERS) {
+            startNewChampionship(state, me.id);
+          }
+          return me;
+        }
         if (args.ready)
           log(state, `${me.name} marcou Play pra pr\xF3xima rodada.`);
         maybeStartNext(state);
@@ -8258,23 +8546,7 @@ var Actions = {
         if (state.players.length < MIN_PLAYERS) {
           throw new Error(`Precisa de pelo menos ${MIN_PLAYERS} jogadores pra nova partida.`);
         }
-        state.championshipNumber += 1;
-        state.matchNumber = 0;
-        state.championshipOver = false;
-        state.roundHistory = [];
-        resetGolden(state);
-        state.vote = null;
-        state.lastVoteResult = null;
-        state.pendingRoundMode = null;
-        for (const p of state.players) {
-          p.title = null;
-          p.stats = emptyStats();
-          p.shotsTaken = 0;
-        }
-        log(state, "Nova partida! Rodada de defini\xE7\xE3o primeiro: ela n\xE3o conta pras vit\xF3rias.");
-        shuffleSeats(state);
-        const leader = state.players[Math.floor(Math.random() * state.players.length)];
-        startMatch(state, false, leader?.id ?? me.id);
+        startNewChampionship(state, me.id);
         return me;
       });
       ctx.invalidateQueries();
@@ -8366,7 +8638,7 @@ var Actions = {
         me.lastSeen = Date.now();
         if (!state.vote)
           throw new Error("N\xE3o tem vota\xE7\xE3o rolando agora.");
-        if (Date.now() >= state.vote.deadline) {
+        if (state.vote.deadline && Date.now() >= state.vote.deadline) {
           resolveVote(state);
           maybeStartNext(state);
           return me;
@@ -8384,6 +8656,169 @@ var Actions = {
           resolveVote(state);
           maybeStartNext(state);
         }
+        return me;
+      });
+      ctx.invalidateQueries();
+      return { state: publicState(state, me, version) };
+    }
+  }),
+  peekPlayer: defineAction({
+    description: "Presidente espiando: enquanto voc\xEA \xE9 o Presidente da rodada, toca num jogador e v\xEA as cartas da m\xE3o dele.",
+    request: object({ ...authFields, targetId: string2().min(1) }),
+    response: peekResponse,
+    async handler(ctx, args) {
+      const { state, version, result } = await withRoom(ctx, args.code.toUpperCase(), (state) => {
+        const me = findMe(state, args.token);
+        me.lastSeen = Date.now();
+        if (state.phase !== "playing")
+          throw new Error("N\xE3o tem rodada rolando.");
+        if (me.title !== "Presidente") {
+          throw new Error("S\xF3 o Presidente pode ver as cartas dos outros tocando neles.");
+        }
+        const target = state.players.find((p) => p.id === args.targetId);
+        if (!target || target.id === me.id)
+          throw new Error("Escolhe outro jogador pra espiar.");
+        return {
+          me,
+          peek: {
+            targetId: target.id,
+            targetName: target.name,
+            cards: [...target.hand],
+            via: "presidente"
+          }
+        };
+      });
+      ctx.invalidateQueries();
+      return { state: publicState(state, result.me, version), peek: result.peek };
+    }
+  }),
+  useOlho: defineAction({
+    description: "Olho Dourado (poder Raso): uma vez por rodada, espia as cartas da m\xE3o de um jogador.",
+    request: object({ ...authFields, targetId: string2().min(1) }),
+    response: peekResponse,
+    async handler(ctx, args) {
+      const { state, version, result } = await withRoom(ctx, args.code.toUpperCase(), (state) => {
+        const me = findMe(state, args.token);
+        me.lastSeen = Date.now();
+        if (state.phase !== "playing")
+          throw new Error("N\xE3o tem rodada rolando.");
+        if (!hasPower(me, "olho"))
+          throw new Error("Voc\xEA n\xE3o tem o Olho Dourado.");
+        if (me.olhoUsed)
+          throw new Error("Voc\xEA j\xE1 usou o Olho Dourado nesta rodada.");
+        const target = state.players.find((p) => p.id === args.targetId);
+        if (!target || target.id === me.id || target.hand.length === 0) {
+          throw new Error("Escolhe um jogador com cartas na m\xE3o pra espiar.");
+        }
+        me.olhoUsed = true;
+        log(state, `${me.name} usou o Olho Dourado e espiou a m\xE3o de ${target.name}!`);
+        return {
+          me,
+          peek: {
+            targetId: target.id,
+            targetName: target.name,
+            cards: [...target.hand],
+            via: "olho"
+          }
+        };
+      });
+      ctx.invalidateQueries();
+      return { state: publicState(state, result.me, version), peek: result.peek };
+    }
+  }),
+  useTroca: defineAction({
+    description: "Troca Dourada (poder Raro): uma vez por partida, troca uma carta sua por uma carta aleat\xF3ria de outro jogador.",
+    request: object({
+      ...authFields,
+      targetId: string2().min(1),
+      cardId: string2().min(1)
+    }),
+    response: trocaResponse,
+    async handler(ctx, args) {
+      const { state, version, result } = await withRoom(ctx, args.code.toUpperCase(), (state) => {
+        const me = findMe(state, args.token);
+        me.lastSeen = Date.now();
+        if (state.phase !== "playing")
+          throw new Error("N\xE3o tem rodada rolando.");
+        if (!hasPower(me, "troca"))
+          throw new Error("Voc\xEA n\xE3o tem a Troca Dourada.");
+        if (me.trocaUsed)
+          throw new Error("Voc\xEA j\xE1 usou a Troca Dourada nesta partida.");
+        const target = state.players.find((p) => p.id === args.targetId);
+        if (!target || target.id === me.id || target.hand.length === 0) {
+          throw new Error("Escolhe um jogador com cartas na m\xE3o pra trocar.");
+        }
+        const given = me.hand.find((c) => c.id === args.cardId);
+        if (!given)
+          throw new Error("Essa carta n\xE3o est\xE1 na sua m\xE3o.");
+        const received = target.hand[Math.floor(Math.random() * target.hand.length)];
+        if (!received)
+          throw new Error("N\xE3o deu pra trocar agora. Tenta de novo.");
+        me.trocaUsed = true;
+        me.hand = sortHand([...me.hand.filter((c) => c.id !== given.id), received], state.roundMode);
+        target.hand = sortHand([...target.hand.filter((c) => c.id !== received.id), given], state.roundMode);
+        log(state, `${me.name} usou a Troca Dourada e trocou uma carta com ${target.name}!`);
+        return { me, targetName: target.name, given, received };
+      });
+      ctx.invalidateQueries();
+      return {
+        state: publicState(state, result.me, version),
+        targetName: result.targetName,
+        given: result.given,
+        received: result.received
+      };
+    }
+  }),
+  inviteFriend: defineAction({
+    description: "Convida um amigo (adicionado pelo c\xF3digo de amigo) pra entrar nesta sala. O convite aparece na tela inicial dele.",
+    request: object({ ...authFields, friendName: nameField }),
+    response: stateResponse,
+    async handler(ctx, args) {
+      const code = args.code.toUpperCase();
+      const row = await loadRoom(ctx, code);
+      if (!row)
+        throw new Error("Sala n\xE3o encontrada. Confere o c\xF3digo e tenta de novo.");
+      const before = parseState(row.state);
+      const meBefore = findMe(before, args.token);
+      if (!await areFriends(ctx, meBefore.name, args.friendName)) {
+        throw new Error(`${args.friendName} ainda n\xE3o \xE9 seu amigo no jogo. Adiciona ele pelo c\xF3digo de amigo primeiro.`);
+      }
+      const { state, version, result: me } = await withRoom(ctx, code, (state) => {
+        const me = findMe(state, args.token);
+        me.lastSeen = Date.now();
+        if (state.players.some((p) => !p.isBot && nameKeyOf(p.name) === nameKeyOf(args.friendName))) {
+          throw new Error(`${args.friendName} j\xE1 est\xE1 nesta sala!`);
+        }
+        state.invites = state.invites.filter((invite) => invite.toNameKey !== nameKeyOf(args.friendName));
+        state.invites.push({
+          id: crypto.randomUUID(),
+          fromName: me.name,
+          toName: args.friendName.trim(),
+          toNameKey: nameKeyOf(args.friendName),
+          code: state.code,
+          at: Date.now()
+        });
+        return me;
+      });
+      ctx.invalidateQueries();
+      return { state: publicState(state, me, version) };
+    }
+  }),
+  closeVote: defineAction({
+    description: "Dono da sala fecha a vota\xE7\xE3o surpresa agora (fora das oficiais ela n\xE3o tem prazo).",
+    request: object(authFields),
+    response: stateResponse,
+    async handler(ctx, args) {
+      const { state, version, result: me } = await withRoom(ctx, args.code.toUpperCase(), (state) => {
+        const me = findMe(state, args.token);
+        me.lastSeen = Date.now();
+        if (me.id !== state.hostId) {
+          throw new Error("S\xF3 quem criou a sala pode fechar a vota\xE7\xE3o.");
+        }
+        if (!state.vote)
+          throw new Error("N\xE3o tem vota\xE7\xE3o rolando agora.");
+        resolveVote(state);
+        maybeStartNext(state);
         return me;
       });
       ctx.invalidateQueries();
