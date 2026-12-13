@@ -6406,6 +6406,9 @@ var publicStateSchema = object({
     skipped: boolean2(),
     powers: array(powerSchema),
     shotsTaken: number2(),
+    drunkLevel: number2(),
+    lastShotAmount: number2(),
+    lastShotRound: number2(),
     night: nightSchema,
     stats: object({
       presidente: number2(),
@@ -6617,6 +6620,9 @@ function parseState(raw) {
     p.powers ??= legacy.power ? [legacy.power] : [];
     delete legacy.power;
     p.shotsTaken ??= (p.stats?.cuzao ?? 0) + (p.stats?.cuzinho ?? 0);
+    p.drunkLevel ??= Math.min(3, p.shotsTaken);
+    p.lastShotAmount ??= 0;
+    p.lastShotRound ??= 0;
     p.night ??= emptyNight();
     p.lastTauntAt ??= 0;
     p.lastBlockTargetId ??= null;
@@ -6723,6 +6729,13 @@ function nightTitles(state) {
   const cats = [
     { id: "rei", label: "Rei da noite", pick: (p) => p.night.presidente, detail: (n) => `${n}\xD7 Presidente` },
     { id: "cuzao", label: "Mais foi Cuz\xE3o", pick: (p) => p.night.cuzao, detail: (n) => `${n}\xD7 Cuz\xE3o` },
+    {
+      id: "bebado",
+      label: "B\xEAbado oficial",
+      pick: (p) => p.drunkLevel,
+      detail: (n) => `n\xEDvel ${n} de bebedeira, estrelas girando`,
+      min: 3
+    },
     { id: "kings", label: "Mais jogou K", pick: (p) => p.night.kings, detail: (n) => `${n} K na mesa` },
     { id: "passes", label: "Mais passou a vez", pick: (p) => p.night.passes, detail: (n) => `${n} passadas` },
     { id: "goles", label: "Mais tomou gole", pick: (p) => p.night.goles, detail: (n) => `${n} goles` }
@@ -6730,7 +6743,7 @@ function nightTitles(state) {
   const titles = [];
   for (const cat of cats) {
     const best = Math.max(0, ...state.players.map(cat.pick));
-    if (best <= 0)
+    if (best < (cat.min ?? 1))
       continue;
     const names = state.players.filter((p) => cat.pick(p) === best).map((p) => p.name);
     titles.push({ id: cat.id, label: cat.label, playerName: names.join(" e "), detail: cat.detail(best) });
@@ -6794,6 +6807,9 @@ function publicState(state, me, version) {
       skipped: trick?.actions[p.id] === "skip",
       powers: p.powers,
       shotsTaken: p.shotsTaken,
+      drunkLevel: p.drunkLevel,
+      lastShotAmount: p.lastShotAmount,
+      lastShotRound: p.lastShotRound,
       night: p.night,
       stats: p.stats
     })),
@@ -7022,8 +7038,11 @@ function resetGolden(state) {
   }
 }
 function applyShot(state, player, amount) {
-  if (amount <= 0)
+  if (amount <= 0) {
+    player.lastShotAmount = 0;
+    player.lastShotRound = state.matchNumber;
     return 0;
+  }
   let taken = amount;
   if (hasPower(player, "escudo") && !player.escudoUsed) {
     player.escudoUsed = true;
@@ -7031,6 +7050,12 @@ function applyShot(state, player, amount) {
     log(state, taken === 0 ? `\uD83D\uDEE1\uFE0F ${player.name} usou o Escudo do Shot e escapou do shot!` : `\uD83D\uDEE1\uFE0F ${player.name} usou o Escudo do Shot: o shot dobrado virou shot normal!`);
   }
   player.shotsTaken += taken;
+  player.drunkLevel += taken;
+  player.lastShotAmount = taken;
+  player.lastShotRound = state.matchNumber;
+  if (taken > 0 && player.drunkLevel >= 3) {
+    log(state, `\uD83E\uDD43 ${player.name} virou B\xCABADO OFICIAL (n\xEDvel ${player.drunkLevel})! Estrelas girando na cabe\xE7a e boneco torto na cadeira.`);
+  }
   return taken;
 }
 function classifyPlay(player, cards, current, mode) {
@@ -7317,6 +7342,10 @@ function finishMatch(state) {
     if (wins === 3 && !awardGoldenTo(state, presidente, "tres-vitorias")) {
       log(state, `\u2728 ${presidente.name} ganhou 3 rodadas! Mas os poderes dourados j\xE1 apareceram todos nessa partida, ent\xE3o n\xE3o sobrou poder extra.`);
     }
+  }
+  for (const p of state.players) {
+    p.lastShotAmount = 0;
+    p.lastShotRound = state.matchNumber;
   }
   if (cuzao)
     maybeOpenVote(state, cuzao);
@@ -7756,6 +7785,9 @@ function newPlayer(name, isBot) {
     escudoUsed: false,
     stats: emptyStats(),
     shotsTaken: 0,
+    drunkLevel: 0,
+    lastShotAmount: 0,
+    lastShotRound: 0,
     night: emptyNight(),
     lastTauntAt: 0,
     lastBlockTargetId: null
@@ -8030,6 +8062,9 @@ function startNewChampionship(state, fallbackLeaderId) {
     p.title = null;
     p.stats = emptyStats();
     p.shotsTaken = 0;
+    p.drunkLevel = 0;
+    p.lastShotAmount = 0;
+    p.lastShotRound = 0;
     p.readyNext = p.isBot;
   }
   log(state, "Nova partida! Rodada de defini\xE7\xE3o primeiro: ela n\xE3o conta pras vit\xF3rias.");
@@ -8197,6 +8232,9 @@ var Actions = {
           p.title = null;
           p.stats = emptyStats();
           p.shotsTaken = 0;
+          p.drunkLevel = 0;
+          p.lastShotAmount = 0;
+          p.lastShotRound = 0;
           p.night = emptyNight();
         }
         shuffleSeats(state);
@@ -8441,6 +8479,9 @@ var Actions = {
           p.exchangeNote = null;
           p.stats = emptyStats();
           p.shotsTaken = 0;
+          p.drunkLevel = 0;
+          p.lastShotAmount = 0;
+          p.lastShotRound = 0;
         }
         log(state, "Todo mundo voltou pra sala de espera.");
         return me;
