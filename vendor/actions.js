@@ -6305,6 +6305,7 @@ var publicStateSchema = object({
     passed: boolean2(),
     skipped: boolean2(),
     power: powerSchema.nullable(),
+    shotsTaken: number2(),
     night: nightSchema,
     stats: object({
       presidente: number2(),
@@ -6442,6 +6443,7 @@ function parseState(raw) {
   state.lastVoteResult ??= null;
   for (const p of state.players) {
     p.power ??= null;
+    p.shotsTaken ??= (p.stats?.cuzao ?? 0) + (p.stats?.cuzinho ?? 0);
     p.night ??= emptyNight();
     p.lastTauntAt ??= 0;
     p.lastBlockTargetId ??= null;
@@ -6596,6 +6598,7 @@ function publicState(state, me, version) {
       passed: trick?.actions[p.id] === "pass",
       skipped: trick?.actions[p.id] === "skip",
       power: p.power,
+      shotsTaken: p.shotsTaken,
       night: p.night,
       stats: p.stats
     })),
@@ -6940,6 +6943,10 @@ function resolveVote(state) {
   };
   if (nextMode)
     state.pendingRoundMode = nextMode;
+  const sentenced = state.players.find((p) => p.id === vote.cuzaoId);
+  if (sentenced) {
+    sentenced.shotsTaken += sentence === "dobrado" ? 2 : sentence === "normal" ? 1 : 0;
+  }
   state.vote = null;
   log(state, sentence === "perdoar" ? `\uD83D\uDDF3\uFE0F Resultado da vota\xE7\xE3o: a galera perdoou! ${vote.cuzaoName} escapou do shot dessa vez.` : sentence === "dobrado" ? `\uD83D\uDDF3\uFE0F Resultado da vota\xE7\xE3o: sem d\xF3! ${vote.cuzaoName} toma shot DOBRADO!` : `\uD83D\uDDF3\uFE0F Resultado da vota\xE7\xE3o: shot normal pra ${vote.cuzaoName}.`);
   if (nextMode) {
@@ -7012,6 +7019,10 @@ function finishMatch(state) {
   state.championshipOver = state.matchNumber >= TOTAL_ROUNDS;
   if (cuzao)
     maybeOpenVote(state, cuzao);
+  if (cuzinho)
+    cuzinho.shotsTaken += 1;
+  if (cuzao && !state.vote)
+    cuzao.shotsTaken += 1;
   const roundName = state.matchNumber === 1 ? "rodada de defini\xE7\xE3o" : `rodada ${state.matchNumber - 1} de ${COUNTED_ROUNDS}`;
   log(state, `Fim da ${roundName}! ${presidente?.name ?? "?"} \xE9 o Presidente${counted ? official ? " e ganhou 1 vit\xF3ria oficial" : " (n\xE3o oficial: vit\xF3ria n\xE3o conta)" : " (essa n\xE3o conta pras vit\xF3rias)"}. ${cuzao?.name ?? "?"} \xE9 o Cuz\xE3o: ${state.vote ? "a senten\xE7a vai pra vota\xE7\xE3o!" : "shot\xE3o de vodka!"} ${cuzinho ? `${cuzinho.name} \xE9 o Cuzinho: shot pequeno!` : ""}`);
   if (state.championshipOver) {
@@ -7389,6 +7400,7 @@ function newPlayer(name, isBot) {
     exchangeNote: null,
     power: null,
     stats: emptyStats(),
+    shotsTaken: 0,
     night: emptyNight(),
     lastTauntAt: 0,
     lastBlockTargetId: null
@@ -7604,6 +7616,7 @@ var Actions = {
         for (const p of state.players) {
           p.title = null;
           p.stats = emptyStats();
+          p.shotsTaken = 0;
           p.night = emptyNight();
         }
         shuffleSeats(state);
@@ -7840,6 +7853,7 @@ var Actions = {
           p.readyNext = p.isBot;
           p.exchangeNote = null;
           p.stats = emptyStats();
+          p.shotsTaken = 0;
         }
         log(state, "Todo mundo voltou pra sala de espera.");
         return me;
@@ -7956,6 +7970,7 @@ var Actions = {
         for (const p of state.players) {
           p.title = null;
           p.stats = emptyStats();
+          p.shotsTaken = 0;
         }
         log(state, "Nova partida! Rodada de defini\xE7\xE3o primeiro: ela n\xE3o conta pras vit\xF3rias.");
         shuffleSeats(state);
