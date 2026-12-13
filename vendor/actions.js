@@ -6964,7 +6964,7 @@ function drawPower(state, filter) {
 function recipientWeight(state, player) {
   let weight = 1;
   if (!player.isBot && state.players.some((p) => p.isBot))
-    weight *= 1.5;
+    weight *= 1.8;
   if (player.powers.length === 1 && rasoCount(player) === 1)
     weight *= 2;
   return weight;
