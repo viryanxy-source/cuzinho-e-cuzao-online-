@@ -39,7 +39,43 @@ export const scoreEvents = sqliteTable("score_events", {
   id: text("id").primaryKey(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
-const schema = { rooms, officialScores, scoreEvents };
+export const profiles = sqliteTable("profiles", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  nameKey: text("name_key").notNull().unique(),
+  friendCode: text("friend_code").notNull().unique(),
+  token: text("token"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+export const friendships = sqliteTable("friendships", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerKey: text("owner_key").notNull(),
+  friendKey: text("friend_key").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+});
+export const categoryScores = sqliteTable("category_scores", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  nameKey: text("name_key").notNull(),
+  category: text("category", { enum: ["oficial", "mista", "bots"] }).notNull(),
+  partidas: integer("partidas").notNull().default(0),
+  vitorias: integer("vitorias").notNull().default(0),
+  rodadasVencidas: integer("rodadas_vencidas").notNull().default(0),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+export const matchHistory = sqliteTable("match_history", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  nameKey: text("name_key").notNull(),
+  category: text("category", { enum: ["oficial", "mista", "bots"] }).notNull(),
+  champion: integer("champion").notNull().default(0),
+  rodadasVencidas: integer("rodadas_vencidas").notNull().default(0),
+  humans: integer("humans").notNull().default(0),
+  bots: integer("bots").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+});
+const schema = { rooms, officialScores, scoreEvents, profiles, friendships, categoryScores, matchHistory };
 
 const client = createClient({ url: `file:${DB_PATH}` });
 const db = drizzle(client, { schema });
@@ -66,7 +102,47 @@ CREATE TABLE IF NOT EXISTS official_scores (
 CREATE TABLE IF NOT EXISTS score_events (
   id text PRIMARY KEY NOT NULL,
   created_at integer NOT NULL
+);
+CREATE TABLE IF NOT EXISTS profiles (
+  id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+  name text NOT NULL,
+  name_key text NOT NULL UNIQUE,
+  friend_code text NOT NULL UNIQUE,
+  token text,
+  created_at integer NOT NULL,
+  updated_at integer NOT NULL
+);
+CREATE TABLE IF NOT EXISTS friendships (
+  id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+  owner_key text NOT NULL,
+  friend_key text NOT NULL,
+  created_at integer NOT NULL,
+  UNIQUE (owner_key, friend_key)
+);
+CREATE TABLE IF NOT EXISTS category_scores (
+  id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+  name text NOT NULL,
+  name_key text NOT NULL,
+  category text NOT NULL,
+  partidas integer NOT NULL DEFAULT 0,
+  vitorias integer NOT NULL DEFAULT 0,
+  rodadas_vencidas integer NOT NULL DEFAULT 0,
+  updated_at integer NOT NULL,
+  UNIQUE (name_key, category)
+);
+CREATE TABLE IF NOT EXISTS match_history (
+  id text PRIMARY KEY NOT NULL,
+  name text NOT NULL,
+  name_key text NOT NULL,
+  category text NOT NULL,
+  champion integer NOT NULL DEFAULT 0,
+  rodadas_vencidas integer NOT NULL DEFAULT 0,
+  humans integer NOT NULL DEFAULT 0,
+  bots integer NOT NULL DEFAULT 0,
+  created_at integer NOT NULL
 );`);
+// Older DBs may have profiles without the token column (migration 0005).
+try { await client.execute("ALTER TABLE profiles ADD COLUMN token text"); } catch {}
 
 const ctx = {
   slug: "cuzinho-e-cuzao-2",

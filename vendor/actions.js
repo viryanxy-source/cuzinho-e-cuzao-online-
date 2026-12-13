@@ -5268,6 +5268,20 @@ function and(...unfilteredConditions) {
     new StringChunk(")")
   ]);
 }
+function or(...unfilteredConditions) {
+  const conditions = unfilteredConditions.filter((c) => c !== undefined);
+  if (conditions.length === 0) {
+    return;
+  }
+  if (conditions.length === 1) {
+    return new SQL(conditions);
+  }
+  return new SQL([
+    new StringChunk("("),
+    sql.join(conditions, new StringChunk(" or ")),
+    new StringChunk(")")
+  ]);
+}
 
 // ../node_modules/drizzle-orm/sql/expressions/select.js
 function desc(column) {
@@ -6182,6 +6196,42 @@ var scoreEvents = sqliteTable("score_events", {
   id: text("id").primaryKey(),
   createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date)
 });
+var profiles = sqliteTable("profiles", {
+  id: integer2("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  nameKey: text("name_key").notNull().unique(),
+  friendCode: text("friend_code").notNull().unique(),
+  token: text("token"),
+  createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date),
+  updatedAt: integer2("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date)
+});
+var friendships = sqliteTable("friendships", {
+  id: integer2("id").primaryKey({ autoIncrement: true }),
+  ownerKey: text("owner_key").notNull(),
+  friendKey: text("friend_key").notNull(),
+  createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date)
+});
+var categoryScores = sqliteTable("category_scores", {
+  id: integer2("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  nameKey: text("name_key").notNull(),
+  category: text("category", { enum: ["oficial", "mista", "bots"] }).notNull(),
+  partidas: integer2("partidas").notNull().default(0),
+  vitorias: integer2("vitorias").notNull().default(0),
+  rodadasVencidas: integer2("rodadas_vencidas").notNull().default(0),
+  updatedAt: integer2("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date)
+});
+var matchHistory = sqliteTable("match_history", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  nameKey: text("name_key").notNull(),
+  category: text("category", { enum: ["oficial", "mista", "bots"] }).notNull(),
+  champion: integer2("champion").notNull().default(0),
+  rodadasVencidas: integer2("rodadas_vencidas").notNull().default(0),
+  humans: integer2("humans").notNull().default(0),
+  bots: integer2("bots").notNull().default(0),
+  createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date)
+});
 
 // src/actions.ts
 var emptyNight = () => ({ presidente: 0, cuzao: 0, kings: 0, passes: 0, goles: 0 });
@@ -6304,7 +6354,7 @@ var publicStateSchema = object({
     online: boolean2(),
     passed: boolean2(),
     skipped: boolean2(),
-    power: powerSchema.nullable(),
+    powers: array(powerSchema),
     shotsTaken: number2(),
     night: nightSchema,
     stats: object({
@@ -6324,7 +6374,9 @@ var publicStateSchema = object({
     playerName: string2(),
     text: string2(),
     at: number2(),
-    isMe: boolean2()
+    isMe: boolean2(),
+    targetName: string2().nullable(),
+    forMe: boolean2()
   })),
   vote: object({
     id: number2(),
@@ -6362,13 +6414,15 @@ var publicStateSchema = object({
   nightTitles: array(object({ id: string2(), label: string2(), playerName: string2(), detail: string2() })),
   myHand: array(cardSchema),
   myExchangeNote: string2().nullable(),
-  myPower: powerSchema.nullable(),
+  myPowers: array(powerSchema),
+  myCategory: _enum(["oficial", "mista", "bots"]),
   goldenCount: number2(),
   lastGolden: object({
     seq: number2(),
     playerId: string2(),
     playerName: string2(),
-    power: powerSchema
+    power: powerSchema,
+    reason: _enum(["sorteio", "votacao", "tres-vitorias"])
   }).nullable(),
   trick: object({
     leaderId: string2(),
@@ -6403,6 +6457,7 @@ var sessionResponse = object({
   code: string2(),
   token: string2(),
   playerId: string2(),
+  profileToken: string2().nullable(),
   state: publicStateSchema
 });
 var stateResponse = object({ state: publicStateSchema });
@@ -6414,6 +6469,31 @@ var leaderboardResponse = object({
     vices: number2(),
     campeonatos: number2(),
     rodadas: number2()
+  }))
+});
+var categoryStatsSchema = object({
+  partidas: number2(),
+  vitorias: number2(),
+  rodadasVencidas: number2()
+});
+var profileResponse = object({
+  name: string2(),
+  friendCode: string2(),
+  profileToken: string2(),
+  friends: array(object({ name: string2(), friendCode: string2() })),
+  categories: object({
+    oficial: categoryStatsSchema,
+    mista: categoryStatsSchema,
+    bots: categoryStatsSchema
+  }),
+  history: array(object({
+    id: string2(),
+    category: _enum(["oficial", "mista", "bots"]),
+    champion: boolean2(),
+    rodadasVencidas: number2(),
+    humans: number2(),
+    bots: number2(),
+    at: number2()
   }))
 });
 var nameField = string2().trim().min(1, "Escreve seu nome pra entrar.").max(20);
@@ -6441,8 +6521,20 @@ function parseState(raw) {
   state.vote ??= null;
   state.voteSeq ??= 0;
   state.lastVoteResult ??= null;
+  for (const r of state.roundHistory) {
+    r.humans ??= r.official ? OFFICIAL_PLAYERS : 0;
+    r.bots ??= 0;
+  }
+  for (const t of state.taunts) {
+    t.targetId ??= null;
+    t.targetName ??= null;
+  }
+  if (state.lastGolden)
+    state.lastGolden.reason ??= "sorteio";
   for (const p of state.players) {
-    p.power ??= null;
+    const legacy = p;
+    p.powers ??= legacy.power ? [legacy.power] : [];
+    delete legacy.power;
     p.shotsTaken ??= (p.stats?.cuzao ?? 0) + (p.stats?.cuzinho ?? 0);
     p.night ??= emptyNight();
     p.lastTauntAt ??= 0;
@@ -6489,6 +6581,24 @@ function findMe(state, token) {
   return me;
 }
 var isOfficialRoom = (state) => state.players.length === OFFICIAL_PLAYERS && state.players.every((p) => !p.isBot);
+function matchCategory(state) {
+  const counted = state.roundHistory.filter((r) => r.counted);
+  if (counted.length >= COUNTED_ROUNDS) {
+    if (counted.every((r) => r.official))
+      return "oficial";
+    if (counted.every((r) => r.humans === 1 && r.bots > 0))
+      return "bots";
+    return "mista";
+  }
+  const humans = state.players.filter((p) => !p.isBot).length;
+  const bots = state.players.length - humans;
+  if (isOfficialRoom(state) && counted.every((r) => r.official))
+    return "oficial";
+  if (humans === 1 && bots > 0 && counted.every((r) => r.humans === 1))
+    return "bots";
+  return "mista";
+}
+var hasPower = (player, power) => player.powers.includes(power);
 function standings(state) {
   const map = new Map;
   const ensure = (id, name, isBot = false) => {
@@ -6597,7 +6707,7 @@ function publicState(state, me, version) {
       online: p.isBot || now - p.lastSeen < 20000,
       passed: trick?.actions[p.id] === "pass",
       skipped: trick?.actions[p.id] === "skip",
-      power: p.power,
+      powers: p.powers,
       shotsTaken: p.shotsTaken,
       night: p.night,
       stats: p.stats
@@ -6605,7 +6715,16 @@ function publicState(state, me, version) {
     roundMode: state.roundMode,
     pendingRoundMode: state.pendingRoundMode,
     serverNow: now,
-    taunts: state.taunts.slice(-6).map((t) => ({ ...t, isMe: t.playerId === me.id })),
+    taunts: state.taunts.filter((t) => !t.targetId || t.playerId === me.id || t.targetId === me.id).slice(-6).map((t) => ({
+      seq: t.seq,
+      playerId: t.playerId,
+      playerName: t.playerName,
+      text: t.text,
+      at: t.at,
+      isMe: t.playerId === me.id,
+      targetName: t.targetName,
+      forMe: t.targetId === me.id
+    })),
     vote: state.vote ? {
       id: state.vote.id,
       round: state.vote.round,
@@ -6624,7 +6743,8 @@ function publicState(state, me, version) {
     nightTitles: nightTitles(state),
     myHand: me.hand,
     myExchangeNote: me.exchangeNote,
-    myPower: me.power,
+    myPowers: me.powers,
+    myCategory: matchCategory(state),
     goldenCount: state.goldenUsed.length,
     lastGolden: state.lastGolden,
     trick: trick ? {
@@ -6683,13 +6803,22 @@ function shuffledDeck() {
   return cards;
 }
 var sortHand = (hand, mode = "normal") => hand.sort((a, b) => strength(a.rank, mode) - strength(b.rank, mode) || a.suit - b.suit);
-function pushTaunt(state, player, text) {
+function pushTaunt(state, player, text, target = null) {
   state.tauntSeq += 1;
-  state.taunts.push({ seq: state.tauntSeq, playerId: player.id, playerName: player.name, text, at: Date.now() });
+  state.taunts.push({
+    seq: state.tauntSeq,
+    playerId: player.id,
+    playerName: player.name,
+    text,
+    at: Date.now(),
+    targetId: target?.id ?? null,
+    targetName: target?.name ?? null
+  });
   if (state.taunts.length > 12)
     state.taunts = state.taunts.slice(-12);
   player.lastTauntAt = Date.now();
-  log(state, `${player.name}: \u201C${text}\u201D`);
+  if (!target)
+    log(state, `${player.name}: \u201C${text}\u201D`);
 }
 function botTaunt(state, bot, text, chance) {
   if (!bot.isBot || Math.random() >= chance)
@@ -6712,46 +6841,54 @@ function nextActiveAfter(state, fromSeat) {
 function seatOf(state, playerId) {
   return state.players.findIndex((p) => p.id === playerId);
 }
-function awardGolden(state, extra = false) {
-  if (!extra && (state.matchNumber > 3 || state.goldenUsed.length >= 3))
-    return;
-  if (extra && state.goldenUsed.length >= GOLDEN_POWERS.length)
-    return;
-  const eligible = state.players.filter((p) => p.power === null);
+function drawPower(state) {
   const remaining = GOLDEN_POWERS.filter((p) => !state.goldenUsed.includes(p.id));
-  if (eligible.length === 0 || remaining.length === 0)
-    return;
+  if (remaining.length === 0)
+    return null;
   const totalWeight = remaining.reduce((sum, p) => sum + p.weight, 0);
   let roll = Math.random() * totalWeight;
-  let chosen = remaining[remaining.length - 1];
   for (const power of remaining) {
     roll -= power.weight;
-    if (roll < 0) {
-      chosen = power;
-      break;
-    }
+    if (roll < 0)
+      return power;
   }
+  return remaining[remaining.length - 1] ?? null;
+}
+function awardGoldenTo(state, recipient, reason) {
+  const chosen = drawPower(state);
   if (!chosen)
-    return;
-  const recipient = eligible[Math.floor(Math.random() * eligible.length)];
-  if (!recipient)
-    return;
-  recipient.power = chosen.id;
+    return false;
+  recipient.powers.push(chosen.id);
   state.goldenUsed.push(chosen.id);
   state.goldenSeq += 1;
   state.lastGolden = {
     seq: state.goldenSeq,
     playerId: recipient.id,
     playerName: recipient.name,
-    power: chosen.id
+    power: chosen.id,
+    reason
   };
-  log(state, extra ? `\u2728 Carta dourada extra da vota\xE7\xE3o! ${recipient.name} ganhou o poder ${chosen.name}: ${chosen.description}. Vale pelo resto da partida!` : `\u2728 Carta dourada! ${recipient.name} ganhou o poder ${chosen.name} (${chosen.weight}% de chance): ${chosen.description}. Vale pelo resto da partida! (${state.goldenUsed.length} de 3 cartas douradas)`);
+  log(state, reason === "tres-vitorias" ? `\u2728 ${recipient.name} ganhou 3 rodadas e pegou um poder dourado EXTRA: ${chosen.name}: ${chosen.description}. Vale pelo resto da partida e acumula com o que j\xE1 tiver!` : reason === "votacao" ? `\u2728 Carta dourada extra da vota\xE7\xE3o! ${recipient.name} ganhou o poder ${chosen.name}: ${chosen.description}. Vale pelo resto da partida!` : `\u2728 Carta dourada! ${recipient.name} ganhou o poder ${chosen.name} (${chosen.weight}% de chance): ${chosen.description}. Vale pelo resto da partida! (${state.goldenUsed.length} de 3 cartas douradas)`);
+  return true;
+}
+function awardGolden(state, extra = false) {
+  if (!extra && (state.matchNumber > 3 || state.goldenUsed.length >= 3))
+    return;
+  if (extra && state.goldenUsed.length >= GOLDEN_POWERS.length)
+    return;
+  const eligible = state.players.filter((p) => p.powers.length === 0);
+  if (eligible.length === 0)
+    return;
+  const recipient = eligible[Math.floor(Math.random() * eligible.length)];
+  if (!recipient)
+    return;
+  awardGoldenTo(state, recipient, extra ? "votacao" : "sorteio");
 }
 function resetGolden(state) {
   state.goldenUsed = [];
   state.lastGolden = null;
   for (const p of state.players)
-    p.power = null;
+    p.powers = [];
 }
 function classifyPlay(player, cards, current, mode) {
   const sorted = [...cards].sort((a, b) => a.rank - b.rank || a.suit - b.suit);
@@ -6775,25 +6912,25 @@ function classifyPlay(player, cards, current, mode) {
   const isSequence = sorted.length >= 2 && sorted.every((c, i) => i === 0 || c.rank === (sorted[i - 1]?.rank ?? -2) + 1);
   const weakest = mode === "invertida" ? sorted[sorted.length - 1]?.rank ?? -1 : rank;
   if (isSequence && sorted.length === reqCount && stronger(weakest)) {
-    if (player.power !== "sequencia") {
+    if (!hasPower(player, "sequencia")) {
       throw new Error("Escadinha s\xF3 com a Sequ\xEAncia Dourada. Sem ela, s\xF3 cartas iguais e mais fortes.");
     }
     return { kind: "sequencia", effectiveRank: weakest, effectiveCount: reqCount, cards: sorted };
   }
   if (sorted.length === 1 && reqCount === 2 && stronger(rank)) {
-    if (player.power !== "dobrada") {
+    if (!hasPower(player, "dobrada")) {
       throw new Error(`Tem que jogar ${reqCount} cartas iguais, igual \xE0 jogada da mesa. Uma carta sozinha valendo por duas s\xF3 com a Carta Dobrada.`);
     }
     return { kind: "dobrada", effectiveRank: rank, effectiveCount: 2, cards: sorted };
   }
   if (!allEqual) {
-    throw new Error(player.power === "sequencia" ? `Com a Sequ\xEAncia Dourada: ${reqCount} cartas em escadinha ${beatHint} (ex.: mesa 888, joga 9, 10, J). Ou ${reqCount} cartas iguais e mais fortes.` : "S\xF3 pode jogar cartas iguais juntas (ex.: dois 6).");
+    throw new Error(hasPower(player, "sequencia") ? `Com a Sequ\xEAncia Dourada: ${reqCount} cartas em escadinha ${beatHint} (ex.: mesa 888, joga 9, 10, J). Ou ${reqCount} cartas iguais e mais fortes.` : "S\xF3 pode jogar cartas iguais juntas (ex.: dois 6).");
   }
   if (sorted.length !== reqCount) {
     throw new Error(`Tem que jogar ${reqCount} carta${reqCount > 1 ? "s iguais" : ""}, igual \xE0 jogada da mesa.`);
   }
   if (rank === reqRank) {
-    if (player.power === "espelho") {
+    if (hasPower(player, "espelho")) {
       return { kind: "espelho", effectiveRank: rank, effectiveCount: reqCount, cards: sorted };
     }
     throw new Error(`Igual a ${rankLabel(reqRank)} n\xE3o ganha da mesa. S\xF3 com o Espelho Dourado d\xE1 pra jogar igual e ganhar.`);
@@ -6998,6 +7135,8 @@ function finishMatch(state) {
       round: state.matchNumber,
       counted,
       official,
+      humans: state.players.filter((p) => !p.isBot).length,
+      bots: state.players.filter((p) => p.isBot).length,
       presidenteId: presidente.id,
       presidente: presidente.name,
       viceId: vice?.id ?? null,
@@ -7017,6 +7156,12 @@ function finishMatch(state) {
     }
   }
   state.championshipOver = state.matchNumber >= TOTAL_ROUNDS;
+  if (counted && presidente && !state.championshipOver) {
+    const wins = state.roundHistory.filter((r) => r.counted && r.presidenteId === presidente.id).length;
+    if (wins === 3 && !awardGoldenTo(state, presidente, "tres-vitorias")) {
+      log(state, `\u2728 ${presidente.name} ganhou 3 rodadas! Mas os 5 poderes dourados j\xE1 apareceram nessa partida, ent\xE3o n\xE3o sobrou poder extra.`);
+    }
+  }
   if (cuzao)
     maybeOpenVote(state, cuzao);
   if (cuzinho)
@@ -7027,6 +7172,20 @@ function finishMatch(state) {
   log(state, `Fim da ${roundName}! ${presidente?.name ?? "?"} \xE9 o Presidente${counted ? official ? " e ganhou 1 vit\xF3ria oficial" : " (n\xE3o oficial: vit\xF3ria n\xE3o conta)" : " (essa n\xE3o conta pras vit\xF3rias)"}. ${cuzao?.name ?? "?"} \xE9 o Cuz\xE3o: ${state.vote ? "a senten\xE7a vai pra vota\xE7\xE3o!" : "shot\xE3o de vodka!"} ${cuzinho ? `${cuzinho.name} \xE9 o Cuzinho: shot pequeno!` : ""}`);
   if (state.championshipOver) {
     const champs = championNames(state);
+    const category = matchCategory(state);
+    state.pendingScoreEvents.push({
+      id: `${state.code}-p${state.championshipNumber}-partida`,
+      kind: "partida",
+      participants: state.players.filter((p) => !p.isBot).map((p) => p.name),
+      entries: state.players.filter((p) => !p.isBot).map((p) => ({
+        name: p.name,
+        category,
+        champion: champs.includes(p.name),
+        rodadasVencidas: state.roundHistory.filter((r) => r.counted && r.presidenteId === p.id).length,
+        humans: state.players.filter((x) => !x.isBot).length,
+        bots: state.players.filter((x) => x.isBot).length
+      }))
+    });
     if (allCountedOfficial(state) && champs.length > 0) {
       state.pendingScoreEvents.push({
         id: `${state.code}-p${state.championshipNumber}-champion`,
@@ -7149,14 +7308,14 @@ function applyPlay(state, player, cards) {
   }
   if (classified.kind !== "normal")
     botTaunt(state, player, "kkkkk", 0.4);
-  if (player.power === "duas-vezes" && !isExtraTurn && player.hand.length > 0) {
+  if (hasPower(player, "duas-vezes") && !isExtraTurn && player.hand.length > 0) {
     trick.extraTurnFor = player.id;
     state.turnPlayerId = player.id;
     log(state, `${player.name} tem Jogar Duas Vezes: joga de novo por cima da pr\xF3pria carta!`);
     scheduleBot(state);
     return;
   }
-  if (player.power === "pular-proximo" && activePlayers(state).length > 1) {
+  if (hasPower(player, "pular-proximo") && activePlayers(state).length > 1) {
     const now = Date.now();
     trick.blockChoice = {
       holderId: player.id,
@@ -7261,14 +7420,14 @@ function botMove(state, bot) {
     if (stronger(rank) && group.length >= requiredCount) {
       candidates.push({ cards: group.slice(0, requiredCount), effectiveRank: rank });
     }
-    if (bot.power === "espelho" && rank === requiredRank && group.length >= requiredCount) {
+    if (hasPower(bot, "espelho") && rank === requiredRank && group.length >= requiredCount) {
       candidates.push({ cards: group.slice(0, requiredCount), effectiveRank: rank });
     }
-    if (bot.power === "dobrada" && requiredCount === 2 && stronger(rank) && group.length >= 1) {
+    if (hasPower(bot, "dobrada") && requiredCount === 2 && stronger(rank) && group.length >= 1) {
       candidates.push({ cards: group.slice(0, 1), effectiveRank: rank });
     }
   }
-  if (bot.power === "sequencia" && requiredCount >= 2) {
+  if (hasPower(bot, "sequencia") && requiredCount >= 2) {
     for (const weakest of ranksAsc) {
       if (!stronger(weakest))
         continue;
@@ -7398,7 +7557,7 @@ function newPlayer(name, isBot) {
     readyNext: isBot,
     lastSeen: Date.now(),
     exchangeNote: null,
-    power: null,
+    powers: [],
     stats: emptyStats(),
     shotsTaken: 0,
     night: emptyNight(),
@@ -7450,7 +7609,23 @@ async function flushScoreEvents(ctx, events) {
     } catch {
       continue;
     }
-    if (event.kind === "round") {
+    if (event.kind === "partida") {
+      for (const entry of event.entries ?? []) {
+        await bumpCategoryScore(ctx, entry);
+        try {
+          await db.insert(matchHistory).values({
+            id: `${event.id}-${entry.name.trim().toLowerCase()}`,
+            name: entry.name.trim(),
+            nameKey: entry.name.trim().toLowerCase(),
+            category: entry.category,
+            champion: entry.champion ? 1 : 0,
+            rodadasVencidas: entry.rodadasVencidas,
+            humans: entry.humans,
+            bots: entry.bots
+          });
+        } catch {}
+      }
+    } else if (event.kind === "round") {
       for (const name of event.participants) {
         await bumpScore(ctx, name, {
           rodadas: 1,
@@ -7465,6 +7640,126 @@ async function flushScoreEvents(ctx, events) {
     }
   }
 }
+async function bumpCategoryScore(ctx, entry) {
+  const db = ctx.db();
+  const nameKey = entry.name.trim().toLowerCase();
+  const rows = await db.select().from(categoryScores).where(and(eq(categoryScores.nameKey, nameKey), eq(categoryScores.category, entry.category))).limit(1);
+  const existing = rows[0];
+  if (existing) {
+    await db.update(categoryScores).set({
+      name: entry.name.trim(),
+      partidas: existing.partidas + 1,
+      vitorias: existing.vitorias + (entry.champion ? 1 : 0),
+      rodadasVencidas: existing.rodadasVencidas + entry.rodadasVencidas,
+      updatedAt: new Date
+    }).where(eq(categoryScores.id, existing.id));
+  } else {
+    await db.insert(categoryScores).values({
+      name: entry.name.trim(),
+      nameKey,
+      category: entry.category,
+      partidas: 1,
+      vitorias: entry.champion ? 1 : 0,
+      rodadasVencidas: entry.rodadasVencidas
+    });
+  }
+}
+var nameKeyOf = (name) => name.trim().toLowerCase();
+function friendCode() {
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0;i < 6; i++) {
+    code += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return code;
+}
+async function ensureProfile(ctx, name) {
+  const db = ctx.db();
+  const nameKey = nameKeyOf(name);
+  const rows = await db.select().from(profiles).where(eq(profiles.nameKey, nameKey)).limit(1);
+  const existing = rows[0];
+  if (existing) {
+    const patch = { updatedAt: new Date };
+    if (existing.name !== name.trim())
+      patch.name = name.trim();
+    if (!existing.token)
+      patch.token = crypto.randomUUID();
+    if (patch.name || patch.token) {
+      await db.update(profiles).set(patch).where(eq(profiles.id, existing.id));
+      if (patch.name)
+        existing.name = patch.name;
+      if (patch.token)
+        existing.token = patch.token;
+    }
+    return { profile: existing, created: false };
+  }
+  for (let attempt = 0;attempt < 8; attempt++) {
+    const code = friendCode();
+    try {
+      const inserted = await db.insert(profiles).values({ name: name.trim(), nameKey, friendCode: code, token: crypto.randomUUID() }).returning();
+      const row = inserted[0];
+      if (row)
+        return { profile: row, created: true };
+    } catch {
+      const again = await db.select().from(profiles).where(eq(profiles.nameKey, nameKey)).limit(1);
+      if (again[0])
+        return { profile: again[0], created: false };
+    }
+  }
+  throw new Error("N\xE3o deu pra criar seu c\xF3digo de amigo agora. Tenta de novo.");
+}
+async function authorizeProfile(ctx, name, token) {
+  const { profile, created } = await ensureProfile(ctx, name);
+  if (!created && (!token || token !== profile.token)) {
+    throw new Error(`O nome \u201C${profile.name}\u201D j\xE1 tem perfil criado em outro aparelho, ent\xE3o n\xE3o d\xE1 pra abrir ele daqui. Se \xE9 voc\xEA, usa o aparelho onde criou \u2014 ou escolhe outro nome.`);
+  }
+  return profile;
+}
+async function profileData(ctx, name, token) {
+  const db = ctx.db();
+  const profile = await authorizeProfile(ctx, name, token);
+  const links = await db.select().from(friendships).where(eq(friendships.ownerKey, profile.nameKey));
+  const friends = [];
+  for (const link of links) {
+    const rows = await db.select().from(profiles).where(eq(profiles.nameKey, link.friendKey)).limit(1);
+    const friend = rows[0];
+    if (friend)
+      friends.push({ name: friend.name, friendCode: friend.friendCode });
+  }
+  friends.sort((a, b) => a.name.localeCompare(b.name));
+  const empty = () => ({ partidas: 0, vitorias: 0, rodadasVencidas: 0 });
+  const categories = { oficial: empty(), mista: empty(), bots: empty() };
+  const scoreRows = await db.select().from(categoryScores).where(eq(categoryScores.nameKey, profile.nameKey));
+  for (const row of scoreRows) {
+    categories[row.category] = {
+      partidas: row.partidas,
+      vitorias: row.vitorias,
+      rodadasVencidas: row.rodadasVencidas
+    };
+  }
+  const historyRows = await db.select().from(matchHistory).where(eq(matchHistory.nameKey, profile.nameKey)).orderBy(desc(matchHistory.createdAt)).limit(12);
+  return {
+    name: profile.name,
+    friendCode: profile.friendCode,
+    profileToken: profile.token ?? "",
+    friends,
+    categories,
+    history: historyRows.map((r) => ({
+      id: r.id,
+      category: r.category,
+      champion: r.champion === 1,
+      rodadasVencidas: r.rodadasVencidas,
+      humans: r.humans,
+      bots: r.bots,
+      at: r.createdAt.getTime()
+    }))
+  };
+}
+async function areFriends(ctx, aName, bName) {
+  const db = ctx.db();
+  const rows = await db.select().from(friendships).where(and(eq(friendships.ownerKey, nameKeyOf(aName)), eq(friendships.friendKey, nameKeyOf(bName)))).limit(1);
+  return rows.length > 0;
+}
 var Actions = {
   createRoom: defineAction({
     description: "Creates a new game room and returns its 4-letter code plus the host's session.",
@@ -7472,6 +7767,7 @@ var Actions = {
     response: sessionResponse,
     async handler(ctx, args) {
       const db = ctx.db();
+      const { profile, created } = await ensureProfile(ctx, args.name);
       const host = newPlayer(args.name, false);
       for (let attempt = 0;attempt < 8; attempt++) {
         const code = roomCode();
@@ -7511,6 +7807,7 @@ var Actions = {
           code,
           token: host.token ?? "",
           playerId: host.id,
+          profileToken: created ? profile.token : null,
           state: publicState(state, host, 1)
         };
       }
@@ -7522,6 +7819,7 @@ var Actions = {
     request: object({ code: codeField, name: nameField }),
     response: sessionResponse,
     async handler(ctx, args) {
+      const { profile, created } = await ensureProfile(ctx, args.name);
       const code = args.code.toUpperCase();
       const { state, version, result } = await withRoom(ctx, code, (state) => {
         const existing = state.players.find((p) => !p.isBot && p.name.toLowerCase() === args.name.toLowerCase());
@@ -7550,6 +7848,7 @@ var Actions = {
         code,
         token: result.token ?? "",
         playerId: result.id,
+        profileToken: created ? profile.token : null,
         state: publicState(state, result, version)
       };
     }
@@ -8015,17 +8314,38 @@ var Actions = {
     }
   }),
   sendTaunt: defineAction({
-    description: "Provoca\xE7\xE3o r\xE1pida na mesa: manda uma zoa\xE7\xE3o pronta (passa logo, foi mal, kkkkk, vai tomar shot\u2026) que aparece na tela de todo mundo na sala.",
-    request: object({ ...authFields, text: _enum(TAUNTS) }),
+    description: "Alfinetada direcionada: manda uma zoa\xE7\xE3o pronta (passa logo, foi mal, kkkkk, vai tomar shot\u2026) s\xF3 pro amigo escolhido na mesa (targetId). S\xF3 quem mandou e o amigo veem. Bot n\xE3o recebe alfinetada.",
+    request: object({
+      ...authFields,
+      text: _enum(TAUNTS),
+      targetId: string2().min(1)
+    }),
     response: stateResponse,
     async handler(ctx, args) {
-      const { state, version, result: me } = await withRoom(ctx, args.code.toUpperCase(), (state) => {
+      const code = args.code.toUpperCase();
+      const row = await loadRoom(ctx, code);
+      if (!row)
+        throw new Error("Sala n\xE3o encontrada. Confere o c\xF3digo e tenta de novo.");
+      const before = parseState(row.state);
+      const meBefore = findMe(before, args.token);
+      const targetBefore = before.players.find((p) => p.id === args.targetId);
+      if (!targetBefore || targetBefore.isBot || targetBefore.id === meBefore.id) {
+        throw new Error("Escolhe um amigo da mesa pra zoar. Bot n\xE3o recebe alfinetada!");
+      }
+      if (!await areFriends(ctx, meBefore.name, targetBefore.name)) {
+        throw new Error(`${targetBefore.name} ainda n\xE3o \xE9 seu amigo no jogo. Adiciona ele pelo c\xF3digo de amigo na tela inicial e a\xED sim zoa!`);
+      }
+      const { state, version, result: me } = await withRoom(ctx, code, (state) => {
         const me = findMe(state, args.token);
         me.lastSeen = Date.now();
         if (Date.now() - me.lastTauntAt < 1200) {
-          throw new Error("Calma a\xED, uma provoca\xE7\xE3o por vez!");
+          throw new Error("Calma a\xED, uma alfinetada por vez!");
         }
-        pushTaunt(state, me, args.text);
+        const target = state.players.find((p) => p.id === args.targetId);
+        if (!target || target.isBot || target.id === me.id) {
+          throw new Error("Escolhe um amigo da mesa pra zoar. Bot n\xE3o recebe alfinetada!");
+        }
+        pushTaunt(state, me, args.text, target);
         return me;
       });
       ctx.invalidateQueries();
@@ -8068,6 +8388,63 @@ var Actions = {
       });
       ctx.invalidateQueries();
       return { state: publicState(state, me, version) };
+    }
+  }),
+  getProfile: defineAction({
+    description: "Perfil do jogador pelo nome: c\xF3digo de amigo, lista de amigos, vit\xF3rias separadas por categoria (oficiais, mistas e bots \u2014 partidas, vit\xF3rias de partida e rodadas vencidas) e hist\xF3rico das \xFAltimas partidas.",
+    request: object({ name: nameField, profileToken: string2().max(100).optional() }),
+    response: profileResponse,
+    async handler(ctx, args) {
+      return profileData(ctx, args.name, args.profileToken);
+    }
+  }),
+  addFriend: defineAction({
+    description: "Adiciona um amigo pelo c\xF3digo de amigo dele. A amizade \xE9 m\xE3o dupla: os dois passam a se ver na lista e podem se alfinetar na mesa.",
+    request: object({
+      name: nameField,
+      profileToken: string2().max(100).optional(),
+      friendCode: string2().trim().min(6, "O c\xF3digo de amigo tem 6 caracteres.").max(6)
+    }),
+    response: profileResponse,
+    async handler(ctx, args) {
+      const db = ctx.db();
+      const me = await authorizeProfile(ctx, args.name, args.profileToken);
+      const code = args.friendCode.trim().toUpperCase();
+      if (code === me.friendCode) {
+        throw new Error("Esse \xE9 o seu pr\xF3prio c\xF3digo! Pede o c\xF3digo do seu amigo.");
+      }
+      const rows = await db.select().from(profiles).where(eq(profiles.friendCode, code)).limit(1);
+      const friend = rows[0];
+      if (!friend) {
+        throw new Error("N\xE3o achei ningu\xE9m com esse c\xF3digo de amigo. Confere as letras e tenta de novo.");
+      }
+      if (await areFriends(ctx, me.name, friend.name)) {
+        throw new Error(`${friend.name} j\xE1 \xE9 seu amigo no jogo!`);
+      }
+      await db.insert(friendships).values([
+        { ownerKey: me.nameKey, friendKey: friend.nameKey },
+        { ownerKey: friend.nameKey, friendKey: me.nameKey }
+      ]);
+      ctx.invalidateQueries();
+      return profileData(ctx, args.name, me.token ?? undefined);
+    }
+  }),
+  removeFriend: defineAction({
+    description: "Remove um amigo da lista (pros dois lados).",
+    request: object({
+      name: nameField,
+      profileToken: string2().max(100).optional(),
+      friendName: nameField
+    }),
+    response: profileResponse,
+    async handler(ctx, args) {
+      const db = ctx.db();
+      const me = await authorizeProfile(ctx, args.name, args.profileToken);
+      const meKey = me.nameKey;
+      const friendKey = nameKeyOf(args.friendName);
+      await db.delete(friendships).where(or(and(eq(friendships.ownerKey, meKey), eq(friendships.friendKey, friendKey)), and(eq(friendships.ownerKey, friendKey), eq(friendships.friendKey, meKey))));
+      ctx.invalidateQueries();
+      return profileData(ctx, args.name, me.token ?? undefined);
     }
   }),
   getLeaderboard: defineAction({
