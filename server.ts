@@ -12,6 +12,7 @@ import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { Actions } from "./vendor/actions.js";
+import { EMBEDDED_ASSETS } from "./vendor/embedded-assets.ts";
 
 const PORT = Number(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || new URL("./data/app.db", import.meta.url).pathname;
@@ -212,6 +213,14 @@ const server = Bun.serve({
         console.error(`[actions] ${body?.action} failed:`, message);
         return Response.json({ error: message }, { status: 400 });
       }
+    }
+
+    // Embedded character/shot-glass WebP art (base64 text for GitHub pushes).
+    const embedded = EMBEDDED_ASSETS[url.pathname];
+    if (embedded) {
+      return new Response(Buffer.from(embedded, "base64"), {
+        headers: { "content-type": "image/webp", "cache-control": "public, max-age=31536000, immutable" },
+      });
     }
 
     // Static client files.

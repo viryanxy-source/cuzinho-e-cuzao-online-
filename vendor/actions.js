@@ -8866,6 +8866,42 @@ var Actions = {
       return { state: publicState(state, me, version) };
     }
   }),
+  addTableFriend: defineAction({
+    description: "Adiciona como amigo um jogador de verdade que est\xE1 na mesma sala, tocando no personagem dele na mesa. A amizade \xE9 m\xE3o dupla, igual \xE0 do c\xF3digo de amigo.",
+    request: object({ ...authFields, targetId: string2().min(1).max(100) }),
+    response: object({
+      ok: literal(true),
+      friendName: string2(),
+      alreadyFriend: boolean2()
+    }),
+    async handler(ctx, args) {
+      const code = args.code.toUpperCase();
+      const row = await loadRoom(ctx, code);
+      if (!row)
+        throw new Error("Sala n\xE3o encontrada. Confere o c\xF3digo e tenta de novo.");
+      const state = parseState(row.state);
+      const me = findMe(state, args.token);
+      const target = state.players.find((p) => p.id === args.targetId);
+      if (!target)
+        throw new Error("Esse jogador n\xE3o est\xE1 mais na sala.");
+      if (target.isBot)
+        throw new Error("Bot n\xE3o entra na lista de amigos!");
+      if (target.id === me.id)
+        throw new Error("Voc\xEA j\xE1 \xE9 seu pr\xF3prio amigo, p\xF4.");
+      const db = ctx.db();
+      const { profile: myProfile } = await ensureProfile(ctx, me.name);
+      const { profile: friendProfile } = await ensureProfile(ctx, target.name);
+      const alreadyFriend = await areFriends(ctx, me.name, target.name);
+      if (!alreadyFriend) {
+        await db.insert(friendships).values([
+          { ownerKey: myProfile.nameKey, friendKey: friendProfile.nameKey },
+          { ownerKey: friendProfile.nameKey, friendKey: myProfile.nameKey }
+        ]);
+      }
+      ctx.invalidateQueries();
+      return { ok: true, friendName: target.name, alreadyFriend };
+    }
+  }),
   getProfile: defineAction({
     description: "Perfil do jogador pelo nome: c\xF3digo de amigo, lista de amigos, vit\xF3rias separadas por categoria (oficiais, mistas e bots \u2014 partidas, vit\xF3rias de partida e rodadas vencidas) e hist\xF3rico das \xFAltimas partidas.",
     request: object({ name: nameField, profileToken: string2().max(100).optional() }),
