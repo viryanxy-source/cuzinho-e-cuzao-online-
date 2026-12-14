@@ -6961,21 +6961,27 @@ function drawPower(state, filter) {
   }
   return remaining[remaining.length - 1] ?? null;
 }
-function recipientWeight(state, player) {
-  let weight = 1;
-  if (!player.isBot && state.players.some((p) => p.isBot))
-    weight *= 1.8;
-  if (player.powers.length === 1 && rasoCount(player) === 1)
-    weight *= 2;
-  return weight;
+function recipientBaseWeight(player) {
+  return player.powers.length === 1 && rasoCount(player) === 1 ? 2 : 1;
+}
+function recipientWeight(state, player, eligible) {
+  const base = recipientBaseWeight(player);
+  const humans = eligible.filter((p) => !p.isBot);
+  const bots = eligible.filter((p) => p.isBot);
+  if (humans.length === 0 || bots.length === 0)
+    return base;
+  const group = player.isBot ? bots : humans;
+  const groupBaseTotal = group.reduce((sum, p) => sum + recipientBaseWeight(p), 0);
+  const groupShare = player.isBot ? 0.2 : 0.8;
+  return groupShare * base / groupBaseTotal;
 }
 function pickRecipient(state, eligible) {
   if (eligible.length === 0)
     return null;
-  const total = eligible.reduce((sum, p) => sum + recipientWeight(state, p), 0);
+  const total = eligible.reduce((sum, p) => sum + recipientWeight(state, p, eligible), 0);
   let roll = Math.random() * total;
   for (const player of eligible) {
-    roll -= recipientWeight(state, player);
+    roll -= recipientWeight(state, player, eligible);
     if (roll < 0)
       return player;
   }
