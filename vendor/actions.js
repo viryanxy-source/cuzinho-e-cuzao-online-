@@ -6308,7 +6308,7 @@ var GOLDEN_POWERS = [
     weight: 11,
     humanWeight: 11,
     botWeight: 5,
-    description: "uma vez por partida, voc\xEA troca uma carta sua por uma carta aleat\xF3ria de outro jogador"
+    description: "uma vez por partida, voc\xEA d\xE1 automaticamente a sua pior carta e recebe uma carta aleat\xF3ria de outro jogador \u2014 nunca sai sua carta boa"
   },
   {
     id: "pular-proximo",
@@ -8895,11 +8895,10 @@ var Actions = {
     }
   }),
   useTroca: defineAction({
-    description: "Troca Dourada (poder Raro): uma vez por partida, troca uma carta sua por uma carta aleat\xF3ria de outro jogador.",
+    description: "Troca Dourada (poder Raro): uma vez por partida, d\xE1 automaticamente a sua pior carta e recebe uma carta aleat\xF3ria de outro jogador.",
     request: object({
       ...authFields,
-      targetId: string2().min(1),
-      cardId: string2().min(1)
+      targetId: string2().min(1)
     }),
     response: trocaResponse,
     async handler(ctx, args) {
@@ -8916,9 +8915,9 @@ var Actions = {
         if (!target || target.id === me.id || target.hand.length === 0) {
           throw new Error("Escolhe um jogador com cartas na m\xE3o pra trocar.");
         }
-        const given = me.hand.find((c) => c.id === args.cardId);
+        const given = [...me.hand].sort((a, b) => strength(a.rank, state.roundMode) - strength(b.rank, state.roundMode) || a.suit - b.suit)[0];
         if (!given)
-          throw new Error("Essa carta n\xE3o est\xE1 na sua m\xE3o.");
+          throw new Error("Voc\xEA n\xE3o tem cartas na m\xE3o pra trocar.");
         const received = target.hand[Math.floor(Math.random() * target.hand.length)];
         if (!received)
           throw new Error("N\xE3o deu pra trocar agora. Tenta de novo.");
