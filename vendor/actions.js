@@ -6261,6 +6261,8 @@ var GOLDEN_POWERS = [
     name: "Olho Dourado",
     tier: "raso",
     weight: 16,
+    humanWeight: 4,
+    botWeight: 28,
     description: "uma vez por rodada, voc\xEA toca num jogador e espia as cartas da m\xE3o dele"
   },
   {
@@ -6268,6 +6270,8 @@ var GOLDEN_POWERS = [
     name: "Escudo do Shot",
     tier: "raso",
     weight: 14,
+    humanWeight: 3,
+    botWeight: 26,
     description: "voc\xEA escapa de um shot uma vez na partida (shot dobrado vira shot normal)"
   },
   {
@@ -6275,6 +6279,8 @@ var GOLDEN_POWERS = [
     name: "Carta Baixa",
     tier: "raso",
     weight: 14,
+    humanWeight: 3,
+    botWeight: 26,
     description: "uma vez por rodada, voc\xEA pode jogar cartas menores que a mesa, na mesma quantidade, e continua na rodada \u2014 a mesa continua valendo a carta maior"
   },
   {
@@ -6282,6 +6288,8 @@ var GOLDEN_POWERS = [
     name: "Espelho Dourado",
     tier: "raro",
     weight: 15,
+    humanWeight: 16,
+    botWeight: 7,
     description: "voc\xEA pode jogar igual \xE0 mesa e ganhar (mesa Q, voc\xEA joga Q)"
   },
   {
@@ -6289,6 +6297,8 @@ var GOLDEN_POWERS = [
     name: "Sequ\xEAncia Dourada",
     tier: "raro",
     weight: 12,
+    humanWeight: 13,
+    botWeight: 5,
     description: "voc\xEA pode responder com uma escadinha do mesmo tamanho (mesa 888, voc\xEA joga 9, 10, J)"
   },
   {
@@ -6296,6 +6306,8 @@ var GOLDEN_POWERS = [
     name: "Troca Dourada",
     tier: "raro",
     weight: 11,
+    humanWeight: 11,
+    botWeight: 5,
     description: "uma vez por partida, voc\xEA troca uma carta sua por uma carta aleat\xF3ria de outro jogador"
   },
   {
@@ -6303,6 +6315,8 @@ var GOLDEN_POWERS = [
     name: "Pular o Pr\xF3ximo",
     tier: "rasgado",
     weight: 9,
+    humanWeight: 22,
+    botWeight: 1.8,
     description: "depois que voc\xEA joga, voc\xEA escolhe algu\xE9m pra pular uma vez s\xF3: ele perde s\xF3 a pr\xF3xima vez dele, logo depois da sua jogada, e se a mesa voltar pra ele joga normal. Ou voc\xEA n\xE3o bloqueia ningu\xE9m"
   },
   {
@@ -6310,6 +6324,8 @@ var GOLDEN_POWERS = [
     name: "Carta Dobrada",
     tier: "rasgado",
     weight: 6,
+    humanWeight: 16,
+    botWeight: 0.8,
     description: "uma carta sua vale por duas iguais (mesa 77, voc\xEA joga um 8 sozinho como se fosse 88)"
   },
   {
@@ -6317,6 +6333,8 @@ var GOLDEN_POWERS = [
     name: "Jogar Duas Vezes",
     tier: "rasgado",
     weight: 3,
+    humanWeight: 12,
+    botWeight: 0.4,
     description: "na sua vez voc\xEA joga e logo em seguida joga de novo por cima da pr\xF3pria carta"
   }
 ];
@@ -6948,49 +6966,49 @@ function nextActiveAfter(state, fromSeat) {
 function seatOf(state, playerId) {
   return state.players.findIndex((p) => p.id === playerId);
 }
-function drawPower(state, filter) {
+function powerWeightFor(state, recipient, power) {
+  const hasHuman = state.players.some((p) => !p.isBot);
+  const hasBot = state.players.some((p) => p.isBot);
+  if (!hasHuman || !hasBot)
+    return power.weight;
+  return recipient.isBot ? power.botWeight : power.humanWeight;
+}
+var formatChance = (weight) => `${String(weight).replace(".", ",")}%`;
+function drawPower(state, recipient, filter) {
   const remaining = GOLDEN_POWERS.filter((p) => !state.goldenUsed.includes(p.id) && (!filter || filter(p)));
   if (remaining.length === 0)
     return null;
-  const totalWeight = remaining.reduce((sum, p) => sum + p.weight, 0);
+  const totalWeight = remaining.reduce((sum, p) => sum + powerWeightFor(state, recipient, p), 0);
   let roll = Math.random() * totalWeight;
   for (const power of remaining) {
-    roll -= power.weight;
+    roll -= powerWeightFor(state, recipient, power);
     if (roll < 0)
       return power;
   }
   return remaining[remaining.length - 1] ?? null;
 }
-function recipientBaseWeight(player) {
+function recipientWeight(player) {
   return player.powers.length === 1 && rasoCount(player) === 1 ? 2 : 1;
 }
-function recipientWeight(state, player, eligible) {
-  const base = recipientBaseWeight(player);
-  const humans = eligible.filter((p) => !p.isBot);
-  const bots = eligible.filter((p) => p.isBot);
-  if (humans.length === 0 || bots.length === 0)
-    return base;
-  const group = player.isBot ? bots : humans;
-  const groupBaseTotal = group.reduce((sum, p) => sum + recipientBaseWeight(p), 0);
-  const groupShare = player.isBot ? 0.2 : 0.8;
-  return groupShare * base / groupBaseTotal;
-}
-function pickRecipient(state, eligible) {
+function pickRecipient(eligible) {
   if (eligible.length === 0)
     return null;
-  const total = eligible.reduce((sum, p) => sum + recipientWeight(state, p, eligible), 0);
+  const humans = eligible.filter((p) => !p.isBot);
+  const bots = eligible.filter((p) => p.isBot);
+  const pool = humans.length > 0 && bots.length > 0 ? Math.random() < 0.8 ? humans : bots : eligible;
+  const total = pool.reduce((sum, p) => sum + recipientWeight(p), 0);
   let roll = Math.random() * total;
-  for (const player of eligible) {
-    roll -= recipientWeight(state, player, eligible);
+  for (const player of pool) {
+    roll -= recipientWeight(player);
     if (roll < 0)
       return player;
   }
-  return eligible[eligible.length - 1] ?? null;
+  return pool[pool.length - 1] ?? null;
 }
 function awardGoldenTo(state, recipient, reason) {
   const onlyOneRaso = recipient.powers.length === 1 && rasoCount(recipient) === 1;
   const filter = reason === "maluca" ? (p) => p.tier === "rasgado" : onlyOneRaso && reason !== "tres-vitorias" ? (p) => p.tier === "raso" : rasoCount(recipient) >= 2 ? (p) => p.tier !== "raso" : undefined;
-  const chosen = drawPower(state, filter);
+  const chosen = drawPower(state, recipient, filter);
   if (!chosen)
     return false;
   recipient.powers.push(chosen.id);
@@ -7006,7 +7024,7 @@ function awardGoldenTo(state, recipient, reason) {
     reason
   };
   const tier = TIER_LABELS[chosen.tier];
-  log(state, reason === "tres-vitorias" ? `\u2728 ${recipient.name} ganhou 3 rodadas e pegou um poder dourado EXTRA (${tier}): ${chosen.name}: ${chosen.description}. Vale pelo resto da partida e acumula com o que j\xE1 tiver!` : reason === "maluca" ? `\uD83C\uDF00\u2728 A rodada maluca soltou um poder RASGADO extra! ${recipient.name} ganhou ${chosen.name}: ${chosen.description}. Vale pelo resto da partida!` : reason === "votacao" ? `\u2728 Carta dourada extra da vota\xE7\xE3o! ${recipient.name} ganhou o poder ${tier} ${chosen.name}: ${chosen.description}. Vale pelo resto da partida!` : `\u2728 Carta dourada! ${recipient.name} ganhou o poder ${tier} ${chosen.name} (${chosen.weight}% de chance): ${chosen.description}. Vale pelo resto da partida! (${state.goldenSorteioCount} de 3 cartas douradas)`);
+  log(state, reason === "tres-vitorias" ? `\u2728 ${recipient.name} ganhou 3 rodadas e pegou um poder dourado EXTRA (${tier}): ${chosen.name}: ${chosen.description}. Vale pelo resto da partida e acumula com o que j\xE1 tiver!` : reason === "maluca" ? `\uD83C\uDF00\u2728 A rodada maluca soltou um poder RASGADO extra! ${recipient.name} ganhou ${chosen.name}: ${chosen.description}. Vale pelo resto da partida!` : reason === "votacao" ? `\u2728 Carta dourada extra da vota\xE7\xE3o! ${recipient.name} ganhou o poder ${tier} ${chosen.name}: ${chosen.description}. Vale pelo resto da partida!` : `\u2728 Carta dourada! ${recipient.name} ganhou o poder ${tier} ${chosen.name} (${formatChance(powerWeightFor(state, recipient, chosen))} de chance): ${chosen.description}. Vale pelo resto da partida! (${state.goldenSorteioCount} de 3 cartas douradas)`);
   return true;
 }
 function awardGolden(state, reason = "sorteio") {
@@ -7025,7 +7043,7 @@ function awardGolden(state, reason = "sorteio") {
   } else {
     eligible = state.players.filter((p) => p.powers.length === 0 || rasoLeft && p.powers.length === 1 && rasoCount(p) === 1);
   }
-  const recipient = pickRecipient(state, eligible);
+  const recipient = pickRecipient(eligible);
   if (!recipient)
     return false;
   return awardGoldenTo(state, recipient, reason);
@@ -7445,15 +7463,20 @@ function botChooseBlock(state, bot) {
   const trick = state.trick;
   if (!trick?.blockChoice)
     return;
+  const profile = botProfile(state);
   const candidates = activePlayers(state).filter((p) => p.id !== bot.id && !trick.blockedIds.includes(p.id));
-  if (candidates.length === 0 || Math.random() < 0.25) {
+  if (candidates.length === 0 || Math.random() < profile.blockNone) {
     applyBlockChoice(state, bot, null);
     return;
   }
   const fresh = candidates.filter((p) => p.id !== bot.lastBlockTargetId);
-  const pool = fresh.length > 0 ? fresh : candidates;
+  let pool = fresh.length > 0 ? fresh : candidates;
+  const human = soloHuman(state);
+  if (human && pool.length > 1 && pool.some((p) => p.id === human.id) && Math.random() >= profile.blockHuman) {
+    pool = pool.filter((p) => p.id !== human.id);
+  }
   const threat = [...pool].sort((a, b) => a.hand.length - b.hand.length)[0];
-  const target = threat && threat.hand.length <= 2 && Math.random() < 0.6 ? threat : pool[Math.floor(Math.random() * pool.length)];
+  const target = threat && threat.hand.length <= 2 && Math.random() < profile.blockThreat ? threat : pool[Math.floor(Math.random() * pool.length)];
   applyBlockChoice(state, bot, target?.id ?? null);
 }
 function applyPlay(state, player, cards) {
@@ -7563,10 +7586,83 @@ function applyPass(state, player) {
     return;
   advanceTurnFrom(state, seatOf(state, player.id));
 }
-var BOT_PASS_CHANCE = 0.2;
-var BOT_BREAK_SET_CHANCE = 0.3;
-var BOT_JUMP_CHANCE = 0.25;
-function botUsePowers(state, bot) {
+var BOT_PROFILE_NORMAL = {
+  pass: 0.2,
+  breakSet: 0.3,
+  jump: 0.25,
+  kSave: 0.7,
+  passVsHuman: 0,
+  urgentPass: 0,
+  leadWaste: 0,
+  forgetPower: 0,
+  declineExtra: 0,
+  cartaBaixa: 0.75,
+  troca: 0.35,
+  blockNone: 0.25,
+  blockHuman: 1,
+  blockThreat: 0.6
+};
+var BOT_PROFILE_SOLO_SUAVE = {
+  pass: 0.235,
+  breakSet: 0.345,
+  jump: 0.295,
+  kSave: 0.62,
+  passVsHuman: 0.05,
+  urgentPass: 0.03,
+  leadWaste: 0.05,
+  forgetPower: 0.1,
+  declineExtra: 0.12,
+  cartaBaixa: 0.68,
+  troca: 0.3,
+  blockNone: 0.32,
+  blockHuman: 0.6,
+  blockThreat: 0.52
+};
+var BOT_PROFILE_SOLO_FORTE = {
+  pass: 0.27,
+  breakSet: 0.4,
+  jump: 0.35,
+  kSave: 0.5,
+  passVsHuman: 0.1,
+  urgentPass: 0.07,
+  leadWaste: 0.1,
+  forgetPower: 0.18,
+  declineExtra: 0.24,
+  cartaBaixa: 0.55,
+  troca: 0.22,
+  blockNone: 0.44,
+  blockHuman: 0.45,
+  blockThreat: 0.42
+};
+function soloHuman(state) {
+  const humans = state.players.filter((p) => !p.isBot);
+  const bots = state.players.length - humans.length;
+  return humans.length === 1 && bots > 0 ? humans[0] ?? null : null;
+}
+function botProfile(state) {
+  if (!soloHuman(state))
+    return BOT_PROFILE_NORMAL;
+  const bots = state.players.filter((p) => p.isBot).length;
+  const t = Math.min(1.6, Math.max(0, (bots - 3) / 2));
+  const lerp = (a, b) => a + (b - a) * t;
+  return {
+    pass: lerp(BOT_PROFILE_SOLO_SUAVE.pass, BOT_PROFILE_SOLO_FORTE.pass),
+    breakSet: lerp(BOT_PROFILE_SOLO_SUAVE.breakSet, BOT_PROFILE_SOLO_FORTE.breakSet),
+    jump: lerp(BOT_PROFILE_SOLO_SUAVE.jump, BOT_PROFILE_SOLO_FORTE.jump),
+    kSave: lerp(BOT_PROFILE_SOLO_SUAVE.kSave, BOT_PROFILE_SOLO_FORTE.kSave),
+    passVsHuman: lerp(BOT_PROFILE_SOLO_SUAVE.passVsHuman, BOT_PROFILE_SOLO_FORTE.passVsHuman),
+    urgentPass: lerp(BOT_PROFILE_SOLO_SUAVE.urgentPass, BOT_PROFILE_SOLO_FORTE.urgentPass),
+    leadWaste: lerp(BOT_PROFILE_SOLO_SUAVE.leadWaste, BOT_PROFILE_SOLO_FORTE.leadWaste),
+    forgetPower: lerp(BOT_PROFILE_SOLO_SUAVE.forgetPower, BOT_PROFILE_SOLO_FORTE.forgetPower),
+    declineExtra: lerp(BOT_PROFILE_SOLO_SUAVE.declineExtra, BOT_PROFILE_SOLO_FORTE.declineExtra),
+    cartaBaixa: lerp(BOT_PROFILE_SOLO_SUAVE.cartaBaixa, BOT_PROFILE_SOLO_FORTE.cartaBaixa),
+    troca: lerp(BOT_PROFILE_SOLO_SUAVE.troca, BOT_PROFILE_SOLO_FORTE.troca),
+    blockNone: lerp(BOT_PROFILE_SOLO_SUAVE.blockNone, BOT_PROFILE_SOLO_FORTE.blockNone),
+    blockHuman: lerp(BOT_PROFILE_SOLO_SUAVE.blockHuman, BOT_PROFILE_SOLO_FORTE.blockHuman),
+    blockThreat: lerp(BOT_PROFILE_SOLO_SUAVE.blockThreat, BOT_PROFILE_SOLO_FORTE.blockThreat)
+  };
+}
+function botUsePowers(state, bot, profile) {
   const opponents = state.players.filter((p) => p.id !== bot.id && p.hand.length > 0);
   if (opponents.length === 0)
     return;
@@ -7576,7 +7672,7 @@ function botUsePowers(state, bot) {
     if (target)
       log(state, `${bot.name} usou o Olho Dourado e espiou a m\xE3o de ${target.name}!`);
   }
-  if (hasPower(bot, "troca") && !bot.trocaUsed && bot.hand.length > 1 && Math.random() < 0.35) {
+  if (hasPower(bot, "troca") && !bot.trocaUsed && bot.hand.length > 1 && Math.random() < profile.troca) {
     const target = opponents[Math.floor(Math.random() * opponents.length)];
     if (!target)
       return;
@@ -7595,7 +7691,8 @@ function botMove(state, bot) {
   const trick = state.trick;
   if (!trick)
     return;
-  botUsePowers(state, bot);
+  const profile = botProfile(state);
+  botUsePowers(state, bot, profile);
   const groups = new Map;
   for (const card of bot.hand) {
     const group = groups.get(card.rank) ?? [];
@@ -7616,13 +7713,21 @@ function botMove(state, bot) {
       }
       return;
     }
+    if (Math.random() < profile.leadWaste && bot.hand.length > 4) {
+      const highRanks = ranksAsc.filter((r) => strength(r, mode) >= 9 && (groups.get(r) ?? []).length < bot.hand.length);
+      const wasteRank = highRanks[Math.floor(Math.random() * highRanks.length)];
+      if (wasteRank !== undefined) {
+        applyPlay(state, bot, (groups.get(wasteRank) ?? []).slice(0, 1));
+        return;
+      }
+    }
     const lowest = ranksAsc[0];
     if (lowest === undefined)
       return;
     const group = groups.get(lowest) ?? [];
     if (group.length === bot.hand.length) {
       applyPlay(state, bot, group);
-    } else if (group.length > 1 && Math.random() < BOT_BREAK_SET_CHANCE) {
+    } else if (group.length > 1 && Math.random() < profile.breakSet) {
       applyPlay(state, bot, group.slice(0, 1));
     } else {
       applyPlay(state, bot, group.slice(0, Math.min(group.length, 3)));
@@ -7634,20 +7739,21 @@ function botMove(state, bot) {
   const winner = state.players.find((p) => p.id === trick.currentPlay?.playerId);
   const isExtraTurn = trick.extraTurnFor === bot.id;
   const candidates = [];
+  const forgetPower = Math.random() < profile.forgetPower;
   const stronger = (r) => strength(r, mode) > strength(requiredRank, mode);
   for (const rank of ranksAsc) {
     const group = groups.get(rank) ?? [];
     if (stronger(rank) && group.length >= requiredCount) {
       candidates.push({ cards: group.slice(0, requiredCount), effectiveRank: rank });
     }
-    if (hasPower(bot, "espelho") && rank === requiredRank && group.length >= requiredCount) {
+    if (!forgetPower && hasPower(bot, "espelho") && rank === requiredRank && group.length >= requiredCount) {
       candidates.push({ cards: group.slice(0, requiredCount), effectiveRank: rank });
     }
-    if (hasPower(bot, "dobrada") && requiredCount === 2 && stronger(rank) && group.length >= 1) {
+    if (!forgetPower && hasPower(bot, "dobrada") && requiredCount === 2 && stronger(rank) && group.length >= 1) {
       candidates.push({ cards: group.slice(0, 1), effectiveRank: rank });
     }
   }
-  if (hasPower(bot, "sequencia") && requiredCount >= 2) {
+  if (!forgetPower && hasPower(bot, "sequencia") && requiredCount >= 2) {
     for (const weakest of ranksAsc) {
       if (!stronger(weakest))
         continue;
@@ -7666,7 +7772,7 @@ function botMove(state, bot) {
   }
   candidates.sort((a, b) => strength(a.effectiveRank, mode) - strength(b.effectiveRank, mode) || a.cards.length - b.cards.length);
   if (candidates.length === 0) {
-    if (hasPower(bot, "carta-baixa") && !bot.cartaBaixaUsed && Math.random() < 0.75) {
+    if (hasPower(bot, "carta-baixa") && !bot.cartaBaixaUsed && Math.random() < profile.cartaBaixa) {
       const lower = ranksAsc.filter((r) => strength(r, mode) < strength(requiredRank, mode) && (groups.get(r) ?? []).length >= requiredCount).sort((a, b) => strength(b, mode) - strength(a, mode))[0];
       if (lower !== undefined) {
         applyPlay(state, bot, (groups.get(lower) ?? []).slice(0, requiredCount));
@@ -7676,13 +7782,28 @@ function botMove(state, bot) {
     applyPass(state, bot);
     return;
   }
-  const urgent = (winner?.hand.length ?? 9) <= 2 || bot.hand.length <= 3;
-  if (!urgent && !isExtraTurn && Math.random() < BOT_PASS_CHANCE) {
+  if (isExtraTurn && Math.random() < profile.declineExtra) {
     applyPass(state, bot);
     return;
   }
+  const urgent = (winner?.hand.length ?? 9) <= 2 || bot.hand.length <= 3;
+  if (!isExtraTurn) {
+    if (!urgent && Math.random() < profile.pass) {
+      applyPass(state, bot);
+      return;
+    }
+    if (urgent && Math.random() < profile.urgentPass) {
+      applyPass(state, bot);
+      return;
+    }
+    const human = soloHuman(state);
+    if (human && winner?.id === human.id && Math.random() < profile.passVsHuman) {
+      applyPass(state, bot);
+      return;
+    }
+  }
   let pick = candidates[0];
-  if (candidates.length > 1 && Math.random() < BOT_JUMP_CHANCE) {
+  if (candidates.length > 1 && Math.random() < profile.jump) {
     pick = candidates[Math.floor(Math.random() * candidates.length)] ?? pick;
   }
   if (!pick) {
@@ -7690,7 +7811,7 @@ function botMove(state, bot) {
     return;
   }
   if (pick.cards.some((c) => c.rank === instantRank(mode)) && bot.hand.length > 6 && (winner?.hand.length ?? 9) > 1) {
-    if (Math.random() < 0.7) {
+    if (Math.random() < profile.kSave) {
       applyPass(state, bot);
       return;
     }
